@@ -359,7 +359,7 @@ export function andamentoSettimanale(giornate, misura = 'incasso') {
   const alto = Math.max(0, ...conDati.map(g => g.media));
   return { giorni, media: media((giornate || []).map(g => num(g[misura]))), massimo: alto, debole: basso && basso.media < alto ? basso : null };
 }
-// Le settimane (da lunedì) con una giornata chiusa, dalla più recente: il valore di ogni giorno
+// Le settimane (da lunedì) con una giornata chiusa, dalla più vecchia: il valore di ogni giorno
 // (null = nessuna giornata chiusa, che non è zero) e il totale.
 export function settimaneAndamento(giornate, misura = 'incasso') {
   const per = new Map();
@@ -370,7 +370,7 @@ export function settimaneAndamento(giornate, misura = 'incasso') {
     s.totale = r2(s.totale + num(g[misura]));
     per.set(lunedi, s);
   });
-  return [...per.values()].sort((a, b) => b.lunedi.localeCompare(a.lunedi));
+  return [...per.values()].sort((a, b) => a.lunedi.localeCompare(b.lunedi));
 }
 
 // Il fondo di partenza proposto: quello lasciato all'ultima chiusura prima di questa giornata.
