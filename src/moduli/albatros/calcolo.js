@@ -340,19 +340,13 @@ export function giornatePerAndamento(chiusure, righe, acconti, listino) {
   }));
 }
 // Per ogni giorno della settimana la media per giornata chiusa, non la somma: in un mese i sabati
-// possono essere cinque e i lunedì quattro. misura = 'incasso' o 'ore'. La mediana dice se la media
-// è tirata su da una giornata sola. Un giorno senza giornate ha media null: non è il più debole, non
-// si sa. debole = il giorno con la media più bassa, o null se non c'è niente da confrontare.
+// possono essere cinque e i lunedì quattro. misura = 'incasso' o 'ore'. Un giorno senza giornate ha
+// media null: non è il più debole, non si sa. debole = il giorno con la media più bassa, o null se non c'è niente da confrontare.
 export function andamentoSettimanale(giornate, misura = 'incasso') {
   const media = (v) => (v.length ? r2(v.reduce((t, x) => t + x, 0) / v.length) : null);
   const giorni = Array.from({ length: 7 }, (_, giorno) => {
-    const v = (giornate || []).filter(g => g.giorno === giorno).map(g => num(g[misura])).sort((a, b) => a - b);
-    const meta = Math.floor(v.length / 2);
-    return {
-      giorno, numero: v.length, media: media(v), totale: r2(v.reduce((t, x) => t + x, 0)),
-      mediana: v.length ? r2(v.length % 2 ? v[meta] : (v[meta - 1] + v[meta]) / 2) : null,
-      minimo: v.length ? v[0] : null, massimo: v.length ? v[v.length - 1] : null,
-    };
+    const v = (giornate || []).filter(g => g.giorno === giorno).map(g => num(g[misura]));
+    return { giorno, numero: v.length, media: media(v) };
   });
   const conDati = giorni.filter(g => g.numero > 0);
   const basso = conDati.reduce((m, g) => (m == null || g.media < m.media ? g : m), null);

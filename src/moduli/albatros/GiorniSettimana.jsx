@@ -4,7 +4,7 @@ import { andamentoSettimanale, settimaneAndamento, aggiungiGiorni, euro, testoOr
 // ============================================================
 // Quali giorni della settimana lavorano meno, nel periodo scelto sopra (Cruscotto > Incassi).
 // - L'istogramma: la media per giornata chiusa di ogni giorno, con la media di tutte le giornate e
-//   il giorno più debole in evidenza. Toccando una colonna si vede il dettaglio.
+//   il giorno più debole in evidenza. Solo la media: i singoli giorni sono nella griglia.
 // - La griglia: ogni settimana una riga, per capire se un giorno è debole sempre o solo ogni tanto,
 //   col totale della settimana e la sua barra.
 // Si misura l'incasso o le ore campo, che dicono meglio quanta gente c'era.
@@ -21,11 +21,10 @@ const percento = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(Math.roun
 
 function GiorniSettimana({ giornate }) {
   const [scelta, setScelta] = useState('incasso');
-  const [attivo, setAttivo] = useState(null);
   const conOre = giornate.some(g => g.ore > 0);
   const misura = conOre ? scelta : 'incasso';
   const testo = (v) => (v == null ? '—' : misura === 'ore' ? testoOre(v) : euro(v));
-  // Sulle colonne e nella griglia bastano gli euro interi: i centesimi sono nel dettaglio.
+  // Sulle colonne e nella griglia bastano gli euro interi.
   const corto = (v) => (v == null ? '—' : misura === 'ore' ? String(Math.round(v * 10) / 10).replace('.', ',') : Math.round(v).toLocaleString('it-IT'));
 
   const { giorni, media, massimo, debole } = andamentoSettimanale(giornate, misura);
@@ -35,7 +34,6 @@ function GiorniSettimana({ giornate }) {
   const livello = (v) => (maxCella > 0 ? Math.min(SCALA.length - 1, Math.max(0, Math.floor((v / maxCella) * SCALA.length))) : 0);
   const scarto = (g) => (media > 0 && g.media != null ? g.media / media - 1 : null);
   const pochi = giorni.some(g => g.numero > 0 && g.numero < POCHE);
-  const dettaglio = attivo == null ? null : giorni[attivo];
 
   return (
     <section className="albatros-andamento">
@@ -54,7 +52,7 @@ function GiorniSettimana({ giornate }) {
       </p>
       {pochi && <p className="albatros-nota" style={{ margin: '4px 0 0' }}>Alcuni giorni hanno meno di {POCHE} giornate chiuse: il confronto è indicativo. Con Anno è più affidabile.</p>}
 
-      <div className="albatros-istogramma" onMouseLeave={() => setAttivo(null)}>
+      <div className="albatros-istogramma">
         {/* Sul telefono non c'è posto accanto alla linea della media: la si spiega qui sopra. */}
         {media > 0 && <p className="albatros-istogramma-legenda"><i />media di tutte le giornate: {corto(media)}</p>}
         <div className="albatros-istogramma-area">
@@ -62,26 +60,12 @@ function GiorniSettimana({ giornate }) {
             <div className="albatros-istogramma-media" style={{ bottom: `${(media / massimo) * 100}%` }}><span>media {corto(media)}</span></div>
           )}
           {giorni.map(g => (
-            <button key={g.giorno} type="button" className={`albatros-istogramma-colonna ${attivo === g.giorno ? 'attiva' : ''}`}
-              aria-label={`${GIORNI[g.giorno]}: ${g.numero ? `${testo(g.media)} in media su ${g.numero} giornate` : 'nessuna giornata chiusa'}`}
-              onMouseEnter={() => setAttivo(g.giorno)} onFocus={() => setAttivo(g.giorno)} onBlur={() => setAttivo(null)} onClick={() => setAttivo(g.giorno)}>
+            <div key={g.giorno} className="albatros-istogramma-colonna">
               <span className="albatros-istogramma-valore">{corto(g.media)}</span>
               <span className={`albatros-istogramma-barra ${debole?.giorno === g.giorno ? 'debole' : ''}`}
                 style={{ height: `${massimo > 0 && g.media != null ? (g.media / massimo) * 100 : 0}%` }} />
-            </button>
-          ))}
-          {dettaglio && (
-            <div className="albatros-istogramma-dettaglio" role="status"
-              style={dettaglio.giorno < 4 ? { left: `calc(${((dettaglio.giorno + 1) / 7) * 100}% + 4px)` } : { right: `calc(${((7 - dettaglio.giorno) / 7) * 100}% + 4px)` }}>
-              <strong>{testo(dettaglio.media)}</strong>
-              <span>{GIORNI[dettaglio.giorno]}, {dettaglio.numero === 1 ? '1 giornata' : `${dettaglio.numero} giornate`}</span>
-              {dettaglio.numero > 0 && <>
-                {scarto(dettaglio) != null && <span>{percento(scarto(dettaglio))} sulla media</span>}
-                <span>mediana {testo(dettaglio.mediana)}</span>
-                <span>da {testo(dettaglio.minimo)} a {testo(dettaglio.massimo)}</span>
-              </>}
             </div>
-          )}
+          ))}
         </div>
         <div className="albatros-istogramma-giorni">
           {giorni.map(g => (
@@ -92,29 +76,6 @@ function GiorniSettimana({ giornate }) {
           ))}
         </div>
       </div>
-
-      <details className="albatros-andamento-tabella">
-        <summary>Vedi i numeri</summary>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="albatros-tabella">
-            <thead><tr><th>Giorno</th><th className="num">Giornate</th><th className="num">Media</th><th className="num">Sulla media</th><th className="num" title="Metà delle giornate sta sotto, metà sopra: una serata eccezionale non la sposta">Mediana</th><th className="num">Minimo</th><th className="num">Massimo</th><th className="num">Totale</th></tr></thead>
-            <tbody>
-              {giorni.map(g => (
-                <tr key={g.giorno} style={{ cursor: 'default' }}>
-                  <td>{GIORNI[g.giorno]}</td>
-                  <td className="num">{g.numero}</td>
-                  <td className="num"><strong>{testo(g.media)}</strong></td>
-                  <td className="num">{scarto(g) == null ? '—' : percento(scarto(g))}</td>
-                  <td className="num">{testo(g.mediana)}</td>
-                  <td className="num">{testo(g.minimo)}</td>
-                  <td className="num">{testo(g.massimo)}</td>
-                  <td className="num">{testo(g.totale)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
 
       {settimane.length > 1 && (<>
         <h4 className="albatros-andamento-sottotitolo">Settimana per settimana</h4>

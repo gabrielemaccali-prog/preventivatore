@@ -361,7 +361,6 @@ const andamento = andamentoSettimanale(giornateProva);
 verifica('andamento: lunedì = 0 e domenica = 6', '0,0,6,0', giornateProva.map(g => g.giorno).join());
 verifica('andamento: gli acconti confermati sono incasso del giorno', 540, giornateProva[2].incasso);
 verifica('andamento: media per giornata, non somma', 150, andamento.giorni[0].media);
-verifica('andamento: la mediana non segue la giornata eccezionale', 100, andamento.giorni[0].mediana);
 verifica('andamento: un giorno senza giornate non ha media', null, andamento.giorni[1].media);
 verifica('andamento: il più debole è fra i giorni con dati', 0, andamento.debole.giorno);
 verifica('andamento: la media di tutte le giornate', 247.5, andamento.media);

@@ -1289,12 +1289,9 @@ input.valore-proposto {
 .albatros-istogramma { margin-top: 16px; max-width: 760px; }
 /* In alto resta il posto per il valore della colonna più alta. */
 .albatros-istogramma-area { position: relative; display: flex; height: 180px; margin-top: 26px; border-bottom: 1px solid #cbd5e1; }
-.albatros-istogramma-colonna { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0; background: none; border: none; cursor: pointer; font-family: inherit; }
-.albatros-istogramma-colonna, .albatros-istogramma-colonna:hover, .albatros-istogramma-colonna:focus, .albatros-istogramma-colonna:active { background: none !important; box-shadow: none; transform: none; }
-.albatros-istogramma-colonna:focus-visible { outline: 2px solid #2a78d6; outline-offset: -2px; }
+.albatros-istogramma-colonna { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .albatros-istogramma-barra { width: 24px; flex: none; background: #a9b8cb; border-radius: 4px 4px 0 0; }
 .albatros-istogramma-barra.debole { background: #2a78d6; }
-.albatros-istogramma-colonna.attiva .albatros-istogramma-barra { filter: brightness(0.9); }
 /* Il valore sta sopra la sua barra senza toglierle altezza; il fondo bianco lo stacca dalla linea della media. */
 .albatros-istogramma-valore { position: relative; z-index: 2; flex: none; height: 18px; line-height: 18px; margin: -22px 0 4px; padding: 0 3px; background: #fff; border-radius: 3px; font-size: 0.8rem; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
 .albatros-istogramma-media { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #64748b; pointer-events: none; z-index: 1; }
@@ -1305,10 +1302,6 @@ input.valore-proposto {
 .albatros-istogramma-giorni { display: flex; margin-top: 6px; }
 .albatros-istogramma-giorni span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 0.8rem; color: #334155; }
 .albatros-istogramma-giorni small { font-size: 0.7rem; line-height: 1.2; color: #64748b; }
-.albatros-istogramma-dettaglio { position: absolute; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); font-size: 0.78rem; color: #475569; white-space: nowrap; pointer-events: none; }
-.albatros-istogramma-dettaglio strong { font-size: 0.95rem; color: #0f172a; }
-.albatros-andamento-tabella { margin-top: 12px; }
-.albatros-andamento-tabella summary { cursor: pointer; font-size: 0.82rem; color: #475569; margin-bottom: 6px; }
 .albatros-andamento-sottotitolo { margin: 20px 0 2px; font-size: 0.92rem; color: #0f172a; }
 .albatros-griglia-settimane { margin-top: 8px; max-height: 460px; overflow: auto; }
 .albatros-griglia-settimane table { border-collapse: separate; border-spacing: 2px; width: 100%; min-width: 620px; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
