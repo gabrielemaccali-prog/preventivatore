@@ -15,7 +15,11 @@ export const categorieDi = (categorie, tipo, { ancheArchiviate = false } = {}) =
 // L'albero: le principali con le loro secondarie, e le secondarie non raggruppate (senza figlie).
 export function alberoCategorie(categorie, tipo, { ancheArchiviate = false } = {}) {
   const tutte = categorieDi(categorie, tipo, { ancheArchiviate });
-  return tutte.filter(c => c.padre_id == null).map(c => ({ ...c, figlie: c.gruppo ? tutte.filter(f => f.padre_id === c.id) : [] }));
+  // Come nel Configuratore delle spese: prima le principali, nel loro ordine, poi le secondarie
+  // ancora da raggruppare (le due liste si numerano ognuna per conto suo).
+  const cima = tutte.filter(c => c.padre_id == null);
+  const ordinate = tipo === 'spesa' ? [...cima.filter(c => c.gruppo), ...cima.filter(c => !c.gruppo)] : cima;
+  return ordinate.map(c => ({ ...c, figlie: c.gruppo ? tutte.filter(f => f.padre_id === c.id) : [] }));
 }
 // Le categorie sceglibili per una spesa (le secondarie), in ordine d'albero.
 export const foglieCategorie = (categorie, tipo) => alberoCategorie(categorie, tipo).flatMap(c => (c.gruppo ? c.figlie : [c]));
@@ -322,6 +326,51 @@ export function quadratura(chiusura, righe, acconti = 0) {
   const nonSpecificato = r2(incassato - specificato);
   const quota = incassato > 0 ? Math.min(specificato / incassato, 1) : (specificato > 0 ? 1 : 0);
   return { pos, contanti, acconti: accontiGiorno, fondoPartenza, contantiInCassa, fondoLasciato, ritirato, incassato, specificato, nonSpecificato, quota };
+}
+
+// --- L'andamento per giorno della settimana (Cruscotto > Incassi) ---
+// Le giornate chiuse, ognuna col giorno della settimana (0 = lunedì), l'incassato e le ore campo.
+export function giornatePerAndamento(chiusure, righe, acconti, listino) {
+  const righePer = new Map();
+  (righe || []).forEach(r => righePer.set(r.chiusura_id, [...(righePer.get(r.chiusura_id) || []), r]));
+  return (chiusure || []).map(c => ({
+    data: c.data, giorno: (dataDi(c.data).getDay() + 6) % 7,
+    incasso: quadratura(c, [], accontiConfermati(acconti, c.data)).incassato,
+    ore: oreCampo(righePer.get(c.id), listino).ore,
+  }));
+}
+// Per ogni giorno della settimana la media per giornata chiusa, non la somma: in un mese i sabati
+// possono essere cinque e i lunedì quattro. misura = 'incasso' o 'ore'. La mediana dice se la media
+// è tirata su da una giornata sola. Un giorno senza giornate ha media null: non è il più debole, non
+// si sa. debole = il giorno con la media più bassa, o null se non c'è niente da confrontare.
+export function andamentoSettimanale(giornate, misura = 'incasso') {
+  const media = (v) => (v.length ? r2(v.reduce((t, x) => t + x, 0) / v.length) : null);
+  const giorni = Array.from({ length: 7 }, (_, giorno) => {
+    const v = (giornate || []).filter(g => g.giorno === giorno).map(g => num(g[misura])).sort((a, b) => a - b);
+    const meta = Math.floor(v.length / 2);
+    return {
+      giorno, numero: v.length, media: media(v), totale: r2(v.reduce((t, x) => t + x, 0)),
+      mediana: v.length ? r2(v.length % 2 ? v[meta] : (v[meta - 1] + v[meta]) / 2) : null,
+      minimo: v.length ? v[0] : null, massimo: v.length ? v[v.length - 1] : null,
+    };
+  });
+  const conDati = giorni.filter(g => g.numero > 0);
+  const basso = conDati.reduce((m, g) => (m == null || g.media < m.media ? g : m), null);
+  const alto = Math.max(0, ...conDati.map(g => g.media));
+  return { giorni, media: media((giornate || []).map(g => num(g[misura]))), massimo: alto, debole: basso && basso.media < alto ? basso : null };
+}
+// Le settimane (da lunedì) con una giornata chiusa, dalla più recente: il valore di ogni giorno
+// (null = nessuna giornata chiusa, che non è zero) e il totale.
+export function settimaneAndamento(giornate, misura = 'incasso') {
+  const per = new Map();
+  (giornate || []).forEach(g => {
+    const lunedi = lunediDi(g.data);
+    const s = per.get(lunedi) || { lunedi, giorni: Array(7).fill(null), totale: 0 };
+    s.giorni[g.giorno] = r2(num(s.giorni[g.giorno]) + num(g[misura]));
+    s.totale = r2(s.totale + num(g[misura]));
+    per.set(lunedi, s);
+  });
+  return [...per.values()].sort((a, b) => b.lunedi.localeCompare(a.lunedi));
 }
 
 // Il fondo di partenza proposto: quello lasciato all'ultima chiusura prima di questa giornata.

@@ -4,8 +4,8 @@ import Icona from '../../components/Icona'
 import { formattaDataGGMMAAAA } from '../../lib/utils'
 import {
   quadratura, euro, r2, num, nomeCategoria, giornataDiLavoro, etichettaEnte,
-  CAUSALI_PAGAMENTO, METODI_PAGAMENTO, etichettaCausale, etichettaMetodo, posizioneEnte, contantiAlbatros, contoAlbatros,
-  spesaDaPagare, nonInBanca, etichettaMetodoSpesa, TASCHE, etichettaTasca, movimentiAcconti, etichettaMetodoAcconto,
+  METODI_PAGAMENTO, etichettaCausale, etichettaMetodo, posizioneEnte, contantiAlbatros, contoAlbatros,
+  spesaDaPagare, nonInBanca, etichettaMetodoSpesa, movimentiAcconti, etichettaMetodoAcconto,
 } from './calcolo'
 
 // ============================================================
@@ -13,25 +13,26 @@ import {
 // Due modi, uno per modulo:
 //   conti      (modulo Conti, il responsabile) il cashflow di Albatros: entrano gli incassi POS e i
 //              contanti ritirati alle chiusure; escono le spese pagate da Albatros e i pagamenti che
-//              fa. Da qui si registrano pagamenti e trasferimenti.
+//              fa. Da qui si registrano i rimborsi a Lama e BFM.
 //   contanti   (modulo Cassa, i ragazzi) solo i contanti in mano: ritirati, spese e pagamenti in
 //              contanti, versamenti e prelievi, acconti in contanti; e quanto c'è da rimborsare a
 //              Lama. Si guarda e basta.
 // Il cashflow di BFM non c'è più.
-// I rimborsi abbassano il "da rimborsare" di chi li riceve. I pagamenti li registra
-// l'amministratore dalla pagina di chi paga (Albatros o BFM).
+// I rimborsi abbassano il "da rimborsare" di chi li riceve: saldano spese già contate, quindi non
+// sono spese. Stipendi, utili e altri pagamenti a Lama o ai soci invece sono spese del centro, con
+// la loro categoria: si scrivono col pulsante + Pagamento delle Spese. Quelli registrati qui prima
+// restano, e si vedono ancora.
 // Le spese ancora da attribuire non sono di nessuno: si segnalano e basta.
-// Nella pagina di Albatros l'amministratore registra anche i trasferimenti fra contanti in mano e
-// conto (versamenti e prelievi): spostano i soldi da una tasca all'altra, il saldo non cambia.
+// I trasferimenti fra contanti in mano e conto (versamenti e prelievi) arrivano dall'estratto conto:
+// spostano i soldi da una tasca all'altra, il saldo non cambia. Qui si guardano e basta.
 // Gli acconti dei clienti (scheda Chiusure) entrano il giorno in cui sono versati, nei contanti o
 // sul conto; se rimborsati, il rimborso esce il giorno in cui è fatto.
 // ============================================================
 
 const leggiImporto = (v) => { const n = Number(String(v ?? '').trim().replace(',', '.')); return Number.isFinite(n) ? r2(n) : NaN; };
 const descriviPagamento = (p) => `${etichettaCausale(p.causale)} · ${etichettaMetodo(p.metodo).toLowerCase()}${p.note ? ` · ${p.note}` : ''}`;
-// Chi può pagare chi: Albatros paga Lama, BFM o i soci (utili, prelievi: chi fra i soci lo dicono
-// le note), BFM paga Lama.
-const BENEFICIARI = { albatros: ['lama', 'bfm', 'soci'], bfm: ['lama'] };
+// A chi Albatros rimborsa le spese che ha pagato per il centro.
+const BENEFICIARI = { albatros: ['lama', 'bfm'], bfm: ['lama'] };
 
 // I movimenti di un ente: entrate positive, uscite negative, dal più recente.
 // Un trasferimento non è né entrata né uscita: ha importo 0 per il saldo, e la cifra spostata in
@@ -76,10 +77,6 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
   const [modulo, setModulo] = useState(null);
   const [trasferimenti, setTrasferimenti] = useState([]);
   const [acconti, setAcconti] = useState([]);
-  // Finché sql/albatros_trasferimenti.sql non è stato eseguito la tabella non c'è.
-  const [trasferimentiMancanti, setTrasferimentiMancanti] = useState(null);
-  // Il trasferimento nell'overlay: null = chiuso.
-  const [trasferimento, setTrasferimento] = useState(null);
   const [inCorso, setInCorso] = useState(false);
 
   // Si leggono tutte: il saldo parte dalla prima chiusura. Sono poche righe al giorno.
@@ -94,7 +91,6 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
     ]);
     setAcconti(ac.data || []);
     setTrasferimenti(tr.data || []);
-    setTrasferimentiMancanti(tr.error ? tr.error.message : null);
     setChiusure(ch.data || []);
     setSpese(sp.data || []);
     setPagamenti(pg.data || []);
@@ -117,11 +113,10 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
   // La posizione di chi riceve il pagamento in corso: serve a proporre il rimborso.
   const posizioneDi = (ente) => posizioneEnte(ente, spese, pagamenti);
 
+  // Si propone tutto quello che c'è da rimborsare.
   const proposta = (beneficiario) => {
-    // Ai soci non si rimborsa niente: si propongono gli utili.
-    if (beneficiario === 'soci') return { causale: 'utili', importo: '' };
     const daRimborsare = posizioneDi(beneficiario).daRimborsare;
-    return { causale: daRimborsare > 0 ? 'rimborso' : 'stipendio', importo: daRimborsare > 0 ? String(daRimborsare).replace('.', ',') : '' };
+    return { causale: 'rimborso', importo: daRimborsare > 0 ? String(daRimborsare).replace('.', ',') : '' };
   };
   const nuovoPagamento = () => setModulo({ data: giornataDiLavoro(), beneficiario: beneficiari[0], ...proposta(beneficiari[0]), metodo: 'contanti', note: '' });
 
@@ -130,7 +125,7 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
     if (!modulo.data) return alert('Scegli la data.');
     if (!importo || importo <= 0) return alert('Importo non valido.');
     const dovuto = posizioneDi(modulo.beneficiario).daRimborsare;
-    if (modulo.causale === 'rimborso' && importo > dovuto
+    if (importo > dovuto
       && !window.confirm(`Il rimborso (${euro(importo)}) supera quanto c'è da rimborsare a ${etichettaEnte(modulo.beneficiario)} (${euro(dovuto)}). Lo registro lo stesso?`)) return;
     if (attiva.ente === 'albatros' && modulo.metodo === 'contanti' && importo > cassa.inMano
       && !window.confirm(`Albatros ha in mano ${euro(cassa.inMano)} di contanti, meno di ${euro(importo)}. Lo registro lo stesso?`)) return;
@@ -147,34 +142,6 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
     carica();
   };
 
-  // Si parte dai contanti verso il conto, il caso più frequente: si versano gli incassi in banca.
-  const nuovoTrasferimento = () => setTrasferimento({ data: giornataDiLavoro(), da: 'contanti', importo: '', note: '' });
-  const disponibile = (da) => (da === 'contanti' ? cassa.inMano : conto.saldo);
-
-  const salvaTrasferimento = async () => {
-    const importo = leggiImporto(trasferimento.importo);
-    if (!trasferimento.data) return alert('Scegli la data.');
-    if (!importo || importo <= 0) return alert('Importo non valido.');
-    const presenti = disponibile(trasferimento.da);
-    if (importo > presenti
-      && !window.confirm(`In ${etichettaTasca(trasferimento.da).toLowerCase()} risultano ${euro(presenti)}, meno di ${euro(importo)}. Lo registro lo stesso?`)) return;
-    setInCorso(true);
-    const { error } = await supabase.from('albatros_trasferimenti').insert([{
-      data: trasferimento.data, da: trasferimento.da, importo, note: trasferimento.note.trim() || null, creato_da: user.id,
-    }]);
-    setInCorso(false);
-    if (error) return alert(`Errore nel salvataggio: ${error.message}`);
-    setTrasferimento(null);
-    carica();
-  };
-
-  const eliminaTrasferimento = async (t) => {
-    if (!window.confirm(`Eliminare il trasferimento di ${euro(t.importo)} del ${formattaDataGGMMAAAA(t.data)}?`)) return;
-    const { error } = await supabase.from('albatros_trasferimenti').delete().eq('id', t.id);
-    if (error) return alert(`Errore: ${error.message}`);
-    carica();
-  };
-
   const eliminaPagamento = async (p) => {
     if (!window.confirm(`Eliminare il pagamento di ${euro(p.importo)} del ${formattaDataGGMMAAAA(p.data)} da ${etichettaEnte(p.pagante)} a ${etichettaEnte(p.beneficiario)}?`)) return;
     const { error } = await supabase.from('albatros_pagamenti').delete().eq('id', p.id);
@@ -187,11 +154,8 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
       <div className="albatros-card">
         <div className="albatros-testata">
           <div style={{ marginLeft: 'auto', alignSelf: 'flex-end', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {puoCorreggere && !soloContanti && !trasferimentiMancanti && (
-              <button type="button" className="btn-outline-annulla albatros-bottone" onClick={nuovoTrasferimento} title="Sposta soldi fra i contanti in mano e il conto"><Icona nome="cashflow" />Trasferimento</button>
-            )}
             {puoCorreggere && !soloContanti && beneficiari.length > 0 && !pagamentiMancanti && (
-              <button type="button" className="btn-accent-inline albatros-bottone" onClick={nuovoPagamento}>+ Pagamento</button>
+              <button type="button" className="btn-accent-inline albatros-bottone" onClick={nuovoPagamento} title="Rimborsa a Lama o a BFM le spese che hanno pagato per il centro">+ Rimborso</button>
             )}
           </div>
         </div>
@@ -199,12 +163,6 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
         {!soloContanti && pagamentiMancanti && (
           <p className="albatros-avviso" style={{ marginTop: '12px' }}>
             Per registrare i pagamenti a Lama e BFM esegui <strong>sql/albatros_pagamenti.sql</strong> nell'SQL Editor di Supabase.
-          </p>
-        )}
-
-        {!soloContanti && trasferimentiMancanti && puoCorreggere && (
-          <p className="albatros-avviso" style={{ marginTop: '12px' }}>
-            Per registrare i trasferimenti fra contanti e conto esegui <strong>sql/albatros_trasferimenti.sql</strong> nell'SQL Editor di Supabase.
           </p>
         )}
 
@@ -275,7 +233,6 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
                     {puoCorreggere && !soloContanti && (
                       <td style={{ textAlign: 'right' }}>
                         {m.pagamento && <button type="button" className="btn-icon-action danger" title="Elimina il pagamento" onClick={() => eliminaPagamento(m.pagamento)}><Icona nome="elimina" size={14} style={{ marginRight: 0 }} /></button>}
-                        {m.trasferimento && <button type="button" className="btn-icon-action danger" title="Elimina il trasferimento" onClick={() => eliminaTrasferimento(m.trasferimento)}><Icona nome="elimina" size={14} style={{ marginRight: 0 }} /></button>}
                       </td>
                     )}
                   </tr>
@@ -286,44 +243,13 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
         )}
       </div>
 
-      {trasferimento && (
-        <div className="modal-form-backdrop" onClick={() => setTrasferimento(null)}>
-          <div className="modal-form-box albatros-overlay" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="modal-form-close" aria-label="Chiudi" onClick={() => setTrasferimento(null)}>✕</button>
-            <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', color: '#0f172a' }}>Trasferimento fra contanti e conto</h3>
-            <p className="albatros-nota" style={{ marginTop: 0 }}>Contanti in mano: {euro(cassa.inMano)} · conto: {euro(conto.saldo)}. Il saldo di Albatros non cambia.</p>
-            <div className="albatros-griglia-2" style={{ marginTop: '12px' }}>
-              <label className="albatros-etichetta" style={{ gridColumn: '1 / -1' }}>Da dove a dove
-                <select value={trasferimento.da} onChange={(e) => setTrasferimento({ ...trasferimento, da: e.target.value })} className="albatros-campo">
-                  {TASCHE.map(t => <option key={t.id} value={t.id}>{t.label} → {etichettaTasca(TASCHE.find(x => x.id !== t.id).id).toLowerCase()}{t.id === 'contanti' ? ' (versamento)' : ' (prelievo)'}</option>)}
-                </select>
-              </label>
-              <label className="albatros-etichetta">Data
-                <input type="date" value={trasferimento.data} onChange={(e) => setTrasferimento({ ...trasferimento, data: e.target.value })} className="albatros-campo" />
-              </label>
-              <label className="albatros-etichetta">Importo €
-                <input type="text" inputMode="decimal" value={trasferimento.importo} placeholder="0,00" autoFocus onChange={(e) => setTrasferimento({ ...trasferimento, importo: e.target.value })}
-                  onKeyDown={(e) => e.key === 'Enter' && salvaTrasferimento()} className="albatros-campo albatros-importo" />
-              </label>
-              <label className="albatros-etichetta" style={{ gridColumn: '1 / -1' }}>Note
-                <input type="text" value={trasferimento.note} placeholder="Facoltative, es. versamento in banca" onChange={(e) => setTrasferimento({ ...trasferimento, note: e.target.value })} className="albatros-campo" />
-              </label>
-            </div>
-            <div style={{ display: 'flex', gap: '10px', marginTop: '16px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-outline-annulla albatros-bottone" onClick={() => setTrasferimento(null)}>Annulla</button>
-              <button type="button" className="btn-accent-inline albatros-bottone" disabled={inCorso} onClick={salvaTrasferimento}><Icona nome="salva" />Registra il trasferimento</button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {modulo && (
         <div className="modal-form-backdrop" onClick={() => setModulo(null)}>
           <div className="modal-form-box albatros-overlay" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="modal-form-close" aria-label="Chiudi" onClick={() => setModulo(null)}>✕</button>
-            <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', color: '#0f172a' }}>Pagamento da {attiva.label}</h3>
+            <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', color: '#0f172a' }}>Rimborso da {attiva.label}</h3>
             <p className="albatros-nota" style={{ marginTop: 0 }}>
-              {modulo.beneficiario !== 'soci' && <>Da rimborsare a {etichettaEnte(modulo.beneficiario)}: {euro(posizioneDi(modulo.beneficiario).daRimborsare)} · </>}
+              Da rimborsare a {etichettaEnte(modulo.beneficiario)}: {euro(posizioneDi(modulo.beneficiario).daRimborsare)} · 
               {attiva.ente === 'albatros' && <>contanti in mano ad Albatros: {euro(cassa.inMano)} · conto: {euro(conto.saldo)}</>}
             </p>
             <div className="albatros-griglia-2" style={{ marginTop: '12px' }}>
@@ -338,23 +264,18 @@ function Cashflow({ user, categorie, listino, puoCorreggere, modo = 'conti' }) {
               <label className="albatros-etichetta">Importo €
                 <input type="text" inputMode="decimal" value={modulo.importo} placeholder="0,00" autoFocus onChange={(e) => setModulo({ ...modulo, importo: e.target.value })} className="albatros-campo albatros-importo" />
               </label>
-              <label className="albatros-etichetta">Per cosa
-                <select value={modulo.causale} onChange={(e) => setModulo({ ...modulo, causale: e.target.value })} className="albatros-campo">
-                  {CAUSALI_PAGAMENTO.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                </select>
-              </label>
               <label className="albatros-etichetta">Da dove si prendono
                 <select value={modulo.metodo} onChange={(e) => setModulo({ ...modulo, metodo: e.target.value })} className="albatros-campo">
                   {METODI_PAGAMENTO.map(m => <option key={m.id} value={m.id}>{m.id === 'contanti' ? `Contanti di ${attiva.label}` : m.id === 'bonifico' ? 'Dal conto (bonifico)' : 'Dal conto (altro)'}</option>)}
                 </select>
               </label>
               <label className="albatros-etichetta" style={{ gridColumn: '1 / -1' }}>Note
-                <input type="text" value={modulo.note} placeholder={modulo.beneficiario === 'soci' ? 'A quale socio, es. Mario, utili di ottobre' : 'Facoltative, es. stipendio di ottobre'} onChange={(e) => setModulo({ ...modulo, note: e.target.value })} className="albatros-campo" />
+                <input type="text" value={modulo.note} placeholder="Facoltative, es. spese di ottobre" onChange={(e) => setModulo({ ...modulo, note: e.target.value })} className="albatros-campo" />
               </label>
             </div>
             <div style={{ display: 'flex', gap: '10px', marginTop: '16px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button type="button" className="btn-outline-annulla albatros-bottone" onClick={() => setModulo(null)}>Annulla</button>
-              <button type="button" className="btn-accent-inline albatros-bottone" disabled={inCorso} onClick={salvaPagamento}><Icona nome="salva" />Registra il pagamento</button>
+              <button type="button" className="btn-accent-inline albatros-bottone" disabled={inCorso} onClick={salvaPagamento}><Icona nome="salva" />Registra il rimborso</button>
             </div>
           </div>
         </div>

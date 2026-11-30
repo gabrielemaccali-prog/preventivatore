@@ -67,11 +67,13 @@ function CategorieSpese({ categorie, usi, ricarica, puoCorreggere }) {
     if (await scrivi(() => supabase.from('albatros_categorie').update(record).eq('id', c.id))) setInModifica(null);
   };
 
-  const sposta = async (sorelle, i, verso) => {
+  // Sposta una categoria fra le sue sorelle (con le frecce o trascinandola) e rinumera tutte 1..n:
+  // l'ordine scritto qui è quello di tendine, filtri e viste.
+  const riordina = async (sorelle, da, a) => {
+    if (da === a || da < 0 || a < 0 || a >= sorelle.length) return;
     const nuovo = [...sorelle];
-    const j = i + verso;
-    if (j < 0 || j >= nuovo.length) return;
-    [nuovo[i], nuovo[j]] = [nuovo[j], nuovo[i]];
+    const [presa] = nuovo.splice(da, 1);
+    nuovo.splice(a, 0, presa);
     await scrivi(async () => {
       for (const [k, c] of nuovo.entries()) {
         if (c.ordine === k + 1) continue;
@@ -81,6 +83,19 @@ function CategorieSpese({ categorie, usi, ricarica, puoCorreggere }) {
       return { error: null };
     });
   };
+  const sposta = (sorelle, i, verso) => riordina(sorelle, i, i + verso);
+  // Il trascinamento: si prende una riga e la si lascia su una sorella, che le fa posto.
+  const [trascinata, setTrascinata] = useState(null);
+  const [sopra, setSopra] = useState(null);
+  const trascinabile = (c, sorelle, i, attivo) => (!attivo ? {} : {
+    draggable: true,
+    onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; setTrascinata(c.id); },
+    onDragEnd: () => { setTrascinata(null); setSopra(null); },
+    onDragOver: (e) => { if (trascinata != null && sorelle.some(x => x.id === trascinata)) { e.preventDefault(); setSopra(c.id); } },
+    onDragLeave: () => setSopra(x => (x === c.id ? null : x)),
+    onDrop: (e) => { e.preventDefault(); const da = sorelle.findIndex(x => x.id === trascinata); setTrascinata(null); setSopra(null); if (da >= 0) riordina(sorelle, da, i); },
+  });
+  const stileTrascina = (c) => ({ cursor: 'grab', ...(sopra === c.id && trascinata !== c.id ? { boxShadow: 'inset 0 2px 0 #2563eb' } : {}), ...(trascinata === c.id ? { opacity: 0.4 } : {}) });
 
   const elimina = async (c) => {
     if (!window.confirm(`Eliminare "${c.nome}"?`)) return;
@@ -92,7 +107,8 @@ function CategorieSpese({ categorie, usi, ricarica, puoCorreggere }) {
     const eliminabile = principale ? figlieDi(c).length === 0 : n === 0;
     const modifica = inModifica?.id === c.id;
     return (
-      <div className="albatros-riga" style={{ gap: '8px', opacity: c.attiva ? 1 : 0.55, flexWrap: 'wrap', paddingLeft: principale ? 0 : '28px' }}>
+      <div className="albatros-riga" {...trascinabile(c, sorelle, i, puoCorreggere && !inCorso && !inModifica)} title={puoCorreggere ? 'Trascina per spostarla' : undefined}
+        style={{ gap: '8px', opacity: c.attiva ? 1 : 0.55, flexWrap: 'wrap', paddingLeft: principale ? 0 : '28px', ...(puoCorreggere ? stileTrascina(c) : {}) }}>
         {puoCorreggere && (
           <span style={{ whiteSpace: 'nowrap' }}>
             <button type="button" className="btn-icon-action" title="Su" disabled={inCorso || i === 0} onClick={() => sposta(sorelle, i, -1)}>▲</button>
@@ -146,7 +162,7 @@ function CategorieSpese({ categorie, usi, ricarica, puoCorreggere }) {
     <div className="albatros-card">
       <div className="albatros-titolo" style={{ fontWeight: 700, color: '#0f172a' }}>Categorie delle spese</div>
       <p className="albatros-nota" style={{ marginTop: '2px' }}>
-        A due livelli come nel modulo Spese di BFM: le principali raggruppano le categorie a cui vanno le spese. Le categorie che c'erano sono tutte di secondo livello: raggruppale scegliendo la loro principale. Spostarle non cambia niente nelle spese.
+        A due livelli come nel modulo Spese di BFM: le principali raggruppano le categorie a cui vanno le spese. Si ordinano con le frecce o trascinando la riga, e tendine e viste seguono quest'ordine. Le categorie che c'erano sono tutte di secondo livello: raggruppale scegliendo la loro principale. Spostarle non cambia niente nelle spese.
       </p>
 
       {principali.length === 0 && <p className="albatros-vuoto">Ancora nessuna categoria principale: creane una qui sotto.</p>}

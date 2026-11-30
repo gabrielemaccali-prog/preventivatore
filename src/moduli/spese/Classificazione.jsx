@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { alberoCategorie, cercaCategorie, percorsoCategoria, ENTI, NATURE, OPERATIVE } from '../../lib/banca'
+import { alberoCategorie as alberoAlbatros } from '../albatros/calcolo'
 
 // ============================================================
 // La classificazione di una spesa (o di quella che una regola dà), un passo alla volta: ogni
@@ -66,13 +67,16 @@ function Classificazione({ valore, onChange, categorie, categorieAlbatros, contr
     ? <div key={titolo}>{contenuto}</div>
     : <label key={titolo} className="albatros-etichetta" style={stile}>{titolo}{contenuto}</label>);
   const tipo = OPERATIVE.find(o => o.id === v.operativa);
+  // Le categorie di Albatros nell'ordine del suo Configuratore: le secondarie, col nome della principale.
+  const albatrosInOrdine = alberoAlbatros(categorieAlbatros, 'spesa', { ancheArchiviate: true })
+    .flatMap(c => (c.gruppo ? c.figlie.map(f => ({ ...f, label: `${c.nome} › ${f.nome}` })) : [c]));
   const vuoto = (testo) => (compatta ? `${testo}…` : 'Da scegliere');
 
   return (
     <div className={compatta ? undefined : 'albatros-griglia-2'} style={compatta ? { display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' } : undefined}>
       {campo('Di chi è', tendina(ENTI, v.ente, (ente) => cambia({ ...VUOTA, ente }), vuoto('Di chi è')))}
       {v.ente === 'albatros' && campo('Categoria in Albatros',
-        tendina(categorieAlbatros.filter(c => c.attiva || c.id === v.albatros_categoria_id), v.albatros_categoria_id,
+        tendina(albatrosInOrdine.filter(c => c.attiva || c.id === v.albatros_categoria_id), v.albatros_categoria_id,
           (id) => cambia({ albatros_categoria_id: id == null ? null : Number(id) }), vuoto('Categoria Albatros')))}
       {v.ente === 'bfm' && campo('Che costo è',
         tendina(NATURE, v.natura, (natura) => cambia({ natura, operativa: null, controparte_id: null, categoria_id: null }), vuoto('Che costo è')))}

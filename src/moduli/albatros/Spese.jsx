@@ -88,6 +88,13 @@ const VISTE = {
   ],
 };
 const SPESA_VUOTA = () => ({ id: null, data: giornataDiLavoro(), importo: '', descrizione: '', categoria: null, multicategoria: false, ente: '', metodo: 'contanti' });
+// Stipendi, utili e altri pagamenti a Lama o ai soci sono spese del centro come le altre, con la
+// loro categoria (da scegliere: non se ne propone una). I rimborsi a Lama no: saldano spese già
+// contate, e restano pagamenti nel Cashflow.
+const A_CHI = [{ id: 'lama', label: 'Lama' }, { id: 'soci', label: 'Soci' }];
+const PER_COSA = [{ id: 'stipendio', label: 'Stipendio' }, { id: 'utili', label: 'Utili / prelievo soci' }, { id: 'altro', label: 'Pagamento' }];
+const descrizionePagamento = (p) => `${PER_COSA.find(x => x.id === p.causale)?.label || 'Pagamento'} a ${A_CHI.find(x => x.id === p.a)?.label || ''}`;
+const PAGAMENTO_VUOTO = () => { const pagamento = { a: 'lama', causale: 'stipendio' }; return { ...SPESA_VUOTA(), categoria: '', ente: 'albatros', pagamento, descrizione: descrizionePagamento(pagamento) }; };
 
 function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: moduloPagina = 'cassa' }) {
   const schedaPermessi = { cassa: 'spese', conti: 'conti', tutte: 'incassi' }[moduloPagina] || 'spese';
@@ -187,8 +194,10 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
   // Senza categoria (o su una categoria che nel frattempo ha sottocategorie, come in BFM), o con voci senza categoria.
   const daCompletareBanca = (s) => (!spesaMulticategoria(s) && (s.categoria_id == null || !categoriaFoglia(categorie, s.categoria_id))) || vociDaCompletare(s);
   // La regola della scheda Da completare della Cassa e del filtro Da completare di Tutte le spese:
-  // senza categoria, voci senza categoria, o scontrino non ancora dettagliato del tutto.
-  const daCompletareSpesa = (s) => daCompletareBanca(s) || daDettagliare(s);
+  // senza categoria, voci senza categoria, scontrino non ancora dettagliato del tutto, o con voci
+  // scritte ma non ancora salvate: resta aperto finché non si preme "Salva il dettaglio".
+  const vociDaSalvare = (s) => (vociPer[s.id] || []).some(voceDaSalvare);
+  const daCompletareSpesa = (s) => daCompletareBanca(s) || daDettagliare(s) || vociDaSalvare(s);
   const nelPeriodo = (s) => s.data >= da && s.data <= al;
   const speseVista = spese.filter(s => !nonInBanca(s) && (vista === 'banca' ? s.movimento_id != null
     : vista === 'contanti' ? s.movimento_id == null && s.spesa_bfm_id == null
@@ -539,6 +548,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
           <label className="albatros-etichetta filtro-largo" style={{ flex: '1 1 180px' }}>Cerca
             <input type="search" value={cerca} placeholder="Descrizione, voce, categoria…" onChange={(e) => setCerca(e.target.value)} className="albatros-campo" />
           </label>
+          {vista === 'contanti' && puoCorreggere && <button type="button" className="btn-outline-annulla albatros-bottone" style={{ alignSelf: 'flex-end' }} title="Stipendi, utili e altri pagamenti a Lama o ai soci: una spesa con la sua categoria" onClick={() => setModulo(PAGAMENTO_VUOTO())}>+ Pagamento</button>}
           {vista === 'contanti' && <button type="button" className="btn-accent-inline albatros-bottone" style={{ alignSelf: 'flex-end' }} onClick={() => setModulo(SPESA_VUOTA())}>+ Nuova spesa</button>}
           {/* Gli stati vanno a capo, in una riga loro con i totali a destra, come nel modulo Spese di BFM. */}
           <div style={{ flexBasis: '100%', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -626,7 +636,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
                       {vista !== 'tutte' && s.spesa_bfm_id && <span className="albatros-badge mini" style={{ marginLeft: '6px', background: '#e0f2fe', color: '#075985' }} title="Arriva dal modulo Spese di BFM (conto corrente): data, importo e descrizione si cambiano lì">Dal conto BFM</span>}
                       {daCompletareBanca(s) && <span className="albatros-badge mini da-specificare" style={{ marginLeft: '6px' }} title={vociDaCompletare(s) ? 'Ci sono voci senza categoria: tocca la riga e dagliela' : s.spesa_bfm_id ? 'Spesa dal conto BFM senza categoria di Albatros: si completa nel modulo Spese di BFM' : 'Spesa senza categoria: aprila con la matita e sceglila'}>Da completare</span>}
                       {dettagliabile && voci.length === 0 && <span className="albatros-badge mini da-specificare" style={{ marginLeft: '6px' }} title="Scontrino da dettagliare: tocca la riga e aggiungi le voci">Da dettagliare</span>}
-                      {voci.length > 0 && <span className={`albatros-badge mini ${det.nonDettagliato > 0 ? 'da-specificare' : 'chiusa'}`} style={{ marginLeft: '6px' }}>{det.nonDettagliato > 0 && dettagliabile ? 'Da dettagliare · ' : ''}{voci.length} {voci.length === 1 ? 'voce' : 'voci'} · {Math.round(det.quota * 100)}%</span>}
+                      {voci.length > 0 && <span className={`albatros-badge mini ${det.nonDettagliato > 0 || vociDaSalvare(s) ? 'da-specificare' : 'chiusa'}`} style={{ marginLeft: '6px' }} title={vociDaSalvare(s) ? 'Dettaglio non ancora salvato: tocca la riga e premi Salva il dettaglio' : undefined}>{det.nonDettagliato > 0 && dettagliabile ? 'Da dettagliare · ' : vociDaSalvare(s) ? 'Da salvare · ' : ''}{voci.length} {voci.length === 1 ? 'voce' : 'voci'} · {Math.round(det.quota * 100)}%</span>}
                     </td>
                     {/* Nel Cruscotto, da dove arriva la spesa, in una colonna sua. */}
                     {vista === 'tutte' && (
@@ -761,7 +771,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
         <div className="modal-form-backdrop" onClick={() => setModulo(null)}>
           <div className="modal-form-box albatros-overlay" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="modal-form-close" aria-label="Chiudi" onClick={() => setModulo(null)}>✕</button>
-            <h3 style={{ margin: '0 0 12px 0', fontSize: '1.1rem', color: '#0f172a' }}>{modulo.id ? 'Modifica spesa' : 'Nuova spesa'}</h3>
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '1.1rem', color: '#0f172a' }}>{modulo.id ? 'Modifica spesa' : modulo.pagamento ? 'Nuovo pagamento' : 'Nuova spesa'}</h3>
             {modulo.daBanca && (() => {
               const mov = banca.movimenti.find(m => m.id === spese.find(x => x.id === modulo.id)?.movimento_id);
               const oneri = oneriPer.get(modulo.id) || 0;
@@ -774,6 +784,17 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
               ) : null;
             })()}
             <div className="albatros-griglia-2">
+              {modulo.pagamento && ['a', 'causale'].map(campo => (
+                <label key={campo} className="albatros-etichetta">{campo === 'a' ? 'A chi' : 'Per cosa'}
+                  <select value={modulo.pagamento[campo]} className="albatros-campo" onChange={(e) => {
+                    const pagamento = { ...modulo.pagamento, [campo]: e.target.value };
+                    const automatica = modulo.descrizione.trim() === '' || modulo.descrizione === descrizionePagamento(modulo.pagamento);
+                    setModulo({ ...modulo, pagamento, descrizione: automatica ? descrizionePagamento(pagamento) : modulo.descrizione });
+                  }}>
+                    {(campo === 'a' ? A_CHI : PER_COSA).map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                </label>
+              ))}
               <label className="albatros-etichetta">Data
                 <input type="date" value={modulo.data} disabled={!!modulo.spesaBfm || modulo.daBanca} onChange={(e) => setModulo({ ...modulo, data: e.target.value })} className="albatros-campo" />
               </label>
@@ -783,7 +804,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
               <label className="albatros-etichetta" style={{ gridColumn: '1 / -1' }}>Cosa
                 <input type="text" value={modulo.descrizione} autoFocus={!modulo.spesaBfm && !modulo.daBanca} disabled={!!modulo.spesaBfm || modulo.daBanca} placeholder="Es. spesa Esselunga, lampadina campo 2" onChange={(e) => setModulo({ ...modulo, descrizione: e.target.value })} className="albatros-campo" />
               </label>
-              {!modulo.spesaBfm && (
+              {!modulo.spesaBfm && !modulo.pagamento && (
                 <label className="albatros-etichetta">Tipo
                   <select value={modulo.multicategoria ? 'scontrino' : 'semplice'} onChange={(e) => setModulo({ ...modulo, multicategoria: e.target.value === 'scontrino' })} className="albatros-campo">
                     <option value="semplice">Una categoria</option>
@@ -796,13 +817,13 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
                   <SceltaCategoria categorie={categorie} tipo="spesa" valore={modulo.categoria} onChange={(v) => setModulo({ ...modulo, categoria: v })} />
                 </label>
               )}
-              <label className="albatros-etichetta">Pagata da
+              {!modulo.pagamento && <label className="albatros-etichetta">Pagata da
                 <select value={modulo.ente} disabled={!!modulo.spesaBfm || modulo.daBanca} onChange={(e) => setModulo({ ...modulo, ente: e.target.value })} className="albatros-campo">
                   <option value="">Da attribuire</option>
                   {/* BFM resta solo per mostrare una spesa che è già sua. */}
                   {ENTI.filter(e => e.id !== 'bfm' || modulo.ente === 'bfm').map(e => <option key={e.id} value={e.id}>{e.label}</option>)}
                 </select>
-              </label>
+              </label>}
               {modulo.ente === 'albatros' && !modulo.daBanca && (
                 <label className="albatros-etichetta">Pagata con
                   <select value={modulo.metodo} onChange={(e) => setModulo({ ...modulo, metodo: e.target.value })} className="albatros-campo">

@@ -1284,6 +1284,50 @@ input.valore-proposto {
 .albatros-barra-incasso > div { height: 100%; border-radius: 0 4px 4px 0; }
 .albatros-incassi-voce td { background: #f8fafc; font-size: 0.82rem; padding-left: 36px !important; cursor: default; }
 .albatros-incassi tfoot td { padding: 8px 10px; border-top: 2px solid #e2e8f0; }
+/* Cruscotto > Incassi: l'istogramma dei giorni della settimana e la griglia delle settimane */
+.albatros-andamento-testa { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.albatros-istogramma { margin-top: 16px; max-width: 760px; }
+/* In alto resta il posto per il valore della colonna più alta. */
+.albatros-istogramma-area { position: relative; display: flex; height: 180px; margin-top: 26px; border-bottom: 1px solid #cbd5e1; }
+.albatros-istogramma-colonna { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0; background: none; border: none; cursor: pointer; font-family: inherit; }
+.albatros-istogramma-colonna, .albatros-istogramma-colonna:hover, .albatros-istogramma-colonna:focus, .albatros-istogramma-colonna:active { background: none !important; box-shadow: none; transform: none; }
+.albatros-istogramma-colonna:focus-visible { outline: 2px solid #2a78d6; outline-offset: -2px; }
+.albatros-istogramma-barra { width: 24px; flex: none; background: #a9b8cb; border-radius: 4px 4px 0 0; }
+.albatros-istogramma-barra.debole { background: #2a78d6; }
+.albatros-istogramma-colonna.attiva .albatros-istogramma-barra { filter: brightness(0.9); }
+/* Il valore sta sopra la sua barra senza toglierle altezza; il fondo bianco lo stacca dalla linea della media. */
+.albatros-istogramma-valore { position: relative; z-index: 2; flex: none; height: 18px; line-height: 18px; margin: -22px 0 4px; padding: 0 3px; background: #fff; border-radius: 3px; font-size: 0.8rem; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+.albatros-istogramma-media { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #64748b; pointer-events: none; z-index: 1; }
+.albatros-istogramma-media span { position: absolute; left: 100%; top: -9px; padding-left: 6px; font-size: 0.72rem; line-height: 18px; color: #64748b; white-space: nowrap; }
+.albatros-istogramma { padding-right: 84px; }
+.albatros-istogramma-legenda { display: none; align-items: center; gap: 6px; margin: 0; font-size: 0.75rem; color: #64748b; }
+.albatros-istogramma-legenda i { width: 16px; border-top: 1px solid #64748b; }
+.albatros-istogramma-giorni { display: flex; margin-top: 6px; }
+.albatros-istogramma-giorni span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 0.8rem; color: #334155; }
+.albatros-istogramma-giorni small { font-size: 0.7rem; line-height: 1.2; color: #64748b; }
+.albatros-istogramma-dettaglio { position: absolute; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); font-size: 0.78rem; color: #475569; white-space: nowrap; pointer-events: none; }
+.albatros-istogramma-dettaglio strong { font-size: 0.95rem; color: #0f172a; }
+.albatros-andamento-tabella { margin-top: 12px; }
+.albatros-andamento-tabella summary { cursor: pointer; font-size: 0.82rem; color: #475569; margin-bottom: 6px; }
+.albatros-andamento-sottotitolo { margin: 20px 0 2px; font-size: 0.92rem; color: #0f172a; }
+.albatros-griglia-settimane { margin-top: 8px; max-height: 460px; overflow: auto; }
+.albatros-griglia-settimane table { border-collapse: separate; border-spacing: 2px; width: 100%; min-width: 620px; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.albatros-griglia-settimane th { padding: 4px 6px; text-align: left; font-weight: 600; color: #64748b; white-space: nowrap; background: #fff; }
+.albatros-griglia-settimane thead th { position: sticky; top: 0; z-index: 1; }
+.albatros-griglia-settimane .cella { width: 10%; padding: 5px 4px; text-align: center; border-radius: 3px; }
+.albatros-griglia-settimane td.cella { color: #94a3b8; }
+.albatros-griglia-settimane td.cella:hover { outline: 2px solid #0f172a; outline-offset: -2px; }
+.albatros-griglia-settimane .totale { min-width: 130px; padding-left: 10px; text-align: left; }
+.albatros-totale-settimana { display: flex; align-items: center; gap: 8px; color: #0f172a; }
+.albatros-totale-settimana .pista { flex: 1 1 auto; height: 10px; }
+.albatros-totale-settimana .pista > span { display: block; height: 100%; background: #2a78d6; border-radius: 0 4px 4px 0; }
+.albatros-totale-settimana b { min-width: 46px; text-align: right; }
+@media (max-width: 600px) {
+  .albatros-istogramma { padding-right: 0; }
+  .albatros-istogramma-media span { display: none; }
+  .albatros-istogramma .albatros-istogramma-legenda { display: flex; }
+  .albatros-istogramma-valore { font-size: 0.72rem; padding: 0 1px; }
+}
 
 /* --- MONDI: BFM e Albatros ---
    Il selettore in cima al menu compare solo a chi vede entrambi. Il mondo Albatros ha il menu

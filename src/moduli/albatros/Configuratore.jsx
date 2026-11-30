@@ -105,22 +105,35 @@ function Configuratore({ categorie, ricaricaCategorie, listino, puoCorreggere, s
     if (await scrivi(() => supabase.from('albatros_categorie').update({ nome }).eq('id', c.id))) setInModifica(null);
   };
 
-  // Sposta di un posto scambiando l'ordine con la vicina: si rinumera tutto, così anche ordini
-  // uguali o con buchi tornano in sequenza.
-  const sposta = async (sorelle, indice, verso) => {
-    const elenco = [...sorelle];
-    const altro = indice + verso;
-    if (altro < 0 || altro >= elenco.length) return;
-    [elenco[indice], elenco[altro]] = [elenco[altro], elenco[indice]];
+  // Sposta una categoria fra le sue sorelle (con le frecce o trascinandola) e rinumera tutte 1..n:
+  // l'ordine scritto qui è quello di tendine, filtri e viste.
+  const riordina = async (sorelle, da, a) => {
+    if (da === a || da < 0 || a < 0 || a >= sorelle.length) return;
+    const nuovo = [...sorelle];
+    const [presa] = nuovo.splice(da, 1);
+    nuovo.splice(a, 0, presa);
     await scrivi(async () => {
-      for (let i = 0; i < elenco.length; i++) {
-        if (elenco[i].ordine === i + 1) continue;
-        const esito = await supabase.from('albatros_categorie').update({ ordine: i + 1 }).eq('id', elenco[i].id);
-        if (esito.error) return esito;
+      for (const [k, c] of nuovo.entries()) {
+        if (c.ordine === k + 1) continue;
+        const { error } = await supabase.from('albatros_categorie').update({ ordine: k + 1 }).eq('id', c.id);
+        if (error) return { error };
       }
       return { error: null };
     });
   };
+  const sposta = (sorelle, i, verso) => riordina(sorelle, i, i + verso);
+  // Il trascinamento: si prende una riga e la si lascia su una sorella, che le fa posto.
+  const [trascinata, setTrascinata] = useState(null);
+  const [sopra, setSopra] = useState(null);
+  const trascinabile = (c, sorelle, i, attivo) => (!attivo ? {} : {
+    draggable: true,
+    onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; setTrascinata(c.id); },
+    onDragEnd: () => { setTrascinata(null); setSopra(null); },
+    onDragOver: (e) => { if (trascinata != null && sorelle.some(x => x.id === trascinata)) { e.preventDefault(); setSopra(c.id); } },
+    onDragLeave: () => setSopra(x => (x === c.id ? null : x)),
+    onDrop: (e) => { e.preventDefault(); const da = sorelle.findIndex(x => x.id === trascinata); setTrascinata(null); setSopra(null); if (da >= 0) riordina(sorelle, da, i); },
+  });
+  const stileTrascina = (c) => ({ cursor: 'grab', ...(sopra === c.id && trascinata !== c.id ? { boxShadow: 'inset 0 2px 0 #2563eb' } : {}), ...(trascinata === c.id ? { opacity: 0.4 } : {}) });
 
   const cambiaIcona = async (c, icona) => {
     if (await scrivi(() => supabase.from('albatros_categorie').update({ icona }).eq('id', c.id))) setSceltaIcona(null);
@@ -161,7 +174,8 @@ function Configuratore({ categorie, ricaricaCategorie, listino, puoCorreggere, s
             {righe.length === 0 && <p className="albatros-vuoto">Nessuna categoria.</p>}
             {righe.map(({ c, sorelle, i, sotto }) => (
               <div key={c.id}>
-              <div className="albatros-riga" style={{ opacity: c.attiva ? 1 : 0.55, paddingLeft: sotto ? '28px' : 0 }}>
+              <div className="albatros-riga" {...trascinabile(c, sorelle, i, puoCorreggere && !inCorso && !inModifica)} title={puoCorreggere ? 'Trascina per spostarla' : undefined}
+                style={{ opacity: c.attiva ? 1 : 0.55, paddingLeft: sotto ? '28px' : 0, ...(puoCorreggere ? stileTrascina(c) : {}) }}>
                 {puoCorreggere && <div className="albatros-qta">
                   <button type="button" className="btn-icon-action" title="Più su" disabled={inCorso || i === 0} onClick={() => sposta(sorelle, i, -1)}>↑</button>
                   <button type="button" className="btn-icon-action" title="Più giù" disabled={inCorso || i === sorelle.length - 1} onClick={() => sposta(sorelle, i, 1)}>↓</button>

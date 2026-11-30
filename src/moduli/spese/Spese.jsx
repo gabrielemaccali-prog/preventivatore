@@ -37,7 +37,7 @@ const leggiConfigurazione = () => Promise.all([
   supabase.from('spese_categorie').select('id, nome, ordine, attiva, padre_id').order('ordine').order('nome'),
   // controparte_id si chiede per nome per lo stesso motivo: arriva con sql/spese_regole_controparte.sql.
   supabase.from('spese_regole').select('*, controparte_id').order('ordine').order('id'),
-  supabase.from('albatros_categorie').select('id, nome, ordine, attiva').eq('tipo', 'spesa').order('ordine').order('nome'),
+  supabase.from('albatros_categorie').select('id, tipo, nome, ordine, attiva, gruppo, padre_id').eq('tipo', 'spesa').order('ordine').order('nome'),
 ]);
 const leggiAnagrafiche = () => Promise.all([
   // Tutti i bubbler, anche i disattivi: servono a dare un nome alle spese che hanno già. Nelle

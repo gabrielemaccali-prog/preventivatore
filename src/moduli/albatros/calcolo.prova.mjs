@@ -5,7 +5,7 @@ import {
   quadratura, forseChiusuraDiIeri, fondoProposto, fondoDiverso, fondoDaSpecificare, daSpecificare, giornataDiLavoro, chiusuraModificabile, cassaScrivibile, composizioneCorreggibile, aggiuntaConsentita,
   rigaDaIncrementare, vociFrequenti, voceDiNome, lunediDi, aggiungiGiorni, intervalloPeriodo, dettaglioSpesa, rigaSpesaConsentita, modificaVoceConsentita, voceDaSalvare, voceCorreggibile, importoInCategoria, spesaDettagliabile, DA_DETTAGLIARE, posizioneEnte, contantiAlbatros, contoAlbatros, spesaDaPagare, accontiConfermati, accontoConfermabile, movimentiAcconti, accontoSullaVoce,
 } from './calcolo.js';
-import { nonInBanca, spesePerCategoria, conVociOneri, voceDaCompletare, dettaglioSpesa as dettaglioProva, voceCorreggibile as correggibileProva, alberoCategorie, posizioniAlbero, oreCampo, categoriaConOreCampo, testoOre, foglieCategorie, categoriaFoglia, conSottocategorie, importoInCategorie, nomeCategoria, idCategoriaScelta } from './calcolo.js';
+import { giornatePerAndamento, andamentoSettimanale, settimaneAndamento, nonInBanca, spesePerCategoria, conVociOneri, voceDaCompletare, dettaglioSpesa as dettaglioProva, voceCorreggibile as correggibileProva, alberoCategorie, posizioniAlbero, oreCampo, categoriaConOreCampo, testoOre, foglieCategorie, categoriaFoglia, conSottocategorie, importoInCategorie, nomeCategoria, idCategoriaScelta } from './calcolo.js';
 import { movimentiNonContabilizzati, contabilizzatoDi, eIncassoPos, eVersamentoContanti, naturaEntrata, mittenteDi, causaleEntrataDi, versamentoManualeDa, trasferimentiDoppi, elaboraAlbatros, ePrelievo, principaleDi, usciteDaImportare, dataCompetenza, saldoAllInizio, spesaDaMovimento, spesaManualeDa, categoriaProposta, eOnereBancario, chiaveControparte } from './banca.js';
 import { missioneAperta, missioneScaduta, confrontaMissioni, campiCambioStato, statoDopoAttivita, avanzamento, attivitaScaduta } from './regoleMissioni.js';
 
@@ -341,7 +341,7 @@ const catAlbero = [
   { id: 4, tipo: 'spesa', nome: 'Manutenzione', ordine: 2, attiva: true, padre_id: null },
   { id: 5, tipo: 'spesa', nome: 'Utenze', ordine: 3, attiva: true, padre_id: null, gruppo: true },
 ];
-verifica('categorie: albero', 'Bar(Bibite,Snack) Manutenzione() Utenze()', alberoCategorie(catAlbero, 'spesa').map(c => `${c.nome}(${c.figlie.map(f => f.nome).join(',')})`).join(' '));
+verifica('categorie: albero, prima le principali e poi le da raggruppare (come nel Configuratore)', 'Bar(Bibite,Snack) Utenze() Manutenzione()', alberoCategorie(catAlbero, 'spesa').map(c => `${c.nome}(${c.figlie.map(f => f.nome).join(',')})`).join(' '));
 verifica('categorie: si sceglie l\'ultimo livello', '2,3,4', foglieCategorie(catAlbero, 'spesa').map(c => c.id).join());
 verifica('categorie: una principale non si sceglie', false, categoriaFoglia(catAlbero, 1));
 verifica('categorie: una principale vuota non si sceglie lo stesso', false, foglieCategorie(catAlbero, 'spesa').some(c => c.id === 5));
@@ -350,8 +350,26 @@ verifica('categorie: il nome col padre', 'Bar › Bibite', nomeCategoria(catAlbe
 verifica('categorie: il filtro su Bar prende anche le figlie', '1,2,3', conSottocategorie(catAlbero, 1).join());
 verifica('categorie: importo in Bar con le figlie', 70, importoInCategorie({ importo: 100, multicategoria: true }, [{ importo: 40, categoria_id: 2 }, { importo: 30, categoria_id: 3 }, { importo: 30, categoria_id: 4 }], [1, 2, 3]));
 verifica('categorie: la prima scelta è una foglia', 2, idCategoriaScelta(null, catAlbero, 'spesa'));
-verifica('categorie: posizioni in ordine d\'albero', '1:0 2:1 3:2 4:3 5:4', [...posizioniAlbero(catAlbero, 'spesa')].map(([id, i]) => `${id}:${i}`).join(' '));
+verifica('categorie: posizioni in ordine d\'albero', '1:0 2:1 3:2 5:3 4:4', [...posizioniAlbero(catAlbero, 'spesa')].map(([id, i]) => `${id}:${i}`).join(' '));
 const listinoOre = [{ id: 1, nome: 'Campo 1h', ore_campo: 1 }, { id: 2, nome: 'Campo sconto 1,5h', ore_campo: 1.5, tariffa_speciale: true }, { id: 3, nome: 'Birra' }];
+const giornateProva = giornatePerAndamento([
+  { id: 1, data: '2026-11-02', pos: 100, contanti: 0 }, { id: 2, data: '2026-11-09', pos: 200, contanti: 100 },
+  { id: 3, data: '2026-11-08', pos: 500, contanti: 0 }, { id: 4, data: '2026-11-16', pos: 50, contanti: 0 },
+], [{ chiusura_id: 1, voce_id: 9, quantita: 2 }, { chiusura_id: 3, voce_id: 9, quantita: 4 }],
+[{ stato: 'confermato', data_riferimento: '2026-11-08', importo: 40 }], [{ id: 9, ore_campo: 1.5 }]);
+const andamento = andamentoSettimanale(giornateProva);
+verifica('andamento: lunedì = 0 e domenica = 6', '0,0,6,0', giornateProva.map(g => g.giorno).join());
+verifica('andamento: gli acconti confermati sono incasso del giorno', 540, giornateProva[2].incasso);
+verifica('andamento: media per giornata, non somma', 150, andamento.giorni[0].media);
+verifica('andamento: la mediana non segue la giornata eccezionale', 100, andamento.giorni[0].mediana);
+verifica('andamento: un giorno senza giornate non ha media', null, andamento.giorni[1].media);
+verifica('andamento: il più debole è fra i giorni con dati', 0, andamento.debole.giorno);
+verifica('andamento: la media di tutte le giornate', 247.5, andamento.media);
+verifica('andamento: un giorno solo non si confronta', null, andamentoSettimanale([giornateProva[0]]).debole);
+verifica('andamento: senza giornate', null, andamentoSettimanale([]).media);
+verifica('andamento: ore campo', '1 6', `${andamentoSettimanale(giornateProva, 'ore').giorni[0].media} ${andamentoSettimanale(giornateProva, 'ore').giorni[6].media}`);
+verifica('andamento: le settimane, dalla più recente', '2026-11-16:50 2026-11-09:300 2026-11-02:640', settimaneAndamento(giornateProva).map(x => `${x.lunedi}:${x.totale}`).join(' '));
+verifica('andamento: giorno non aperto = null, non zero', null, settimaneAndamento(giornateProva)[2].giorni[1]);
 const oreProva = oreCampo([{ voce_id: 1, quantita: 3 }, { voce_id: 2, quantita: 2 }, { voce_id: 3, quantita: 10 }, { voce_id: 1, quantita: 1 }], listinoOre);
 verifica('ore campo: quantità per ore', 7, oreProva.ore);
 verifica('ore campo: a tariffa speciale', 3, oreProva.speciali);

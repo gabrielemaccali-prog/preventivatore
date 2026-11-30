@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { supabase, leggiTutte } from '../../lib/supabaseClient'
-import { quadratura, totaleRiga, euro, r2, num, alberoCategorie, oreCampo, testoOre, periodoIniziale, intervalloPeriodo, accontiConfermati, dicituraPeriodo } from './calcolo'
+import { quadratura, totaleRiga, euro, r2, num, alberoCategorie, oreCampo, testoOre, periodoIniziale, intervalloPeriodo, accontiConfermati, dicituraPeriodo, giornatePerAndamento } from './calcolo'
 import { ICONE_CATEGORIA } from './iconeCategoria'
 import IconaCategoria from './IconaCategoria'
 import FiltroPeriodo from './FiltroPeriodo'
+import GiorniSettimana from './GiorniSettimana'
 
 // ============================================================
 // Incassi per categoria del listino, nel mese o nella settimana. Contano solo le giornate chiuse:
@@ -12,6 +13,7 @@ import FiltroPeriodo from './FiltroPeriodo'
 // sue voci.
 // Gli acconti confermati sono incasso della giornata per cui erano stati versati; quelli trattenuti
 // dopo una disdetta sono incasso senza evento, e hanno una riga loro.
+// Sotto le categorie, l'andamento per giorno della settimana (GiorniSettimana).
 // ============================================================
 
 const NON_SPECIFICATO = 'non-specificato';
@@ -90,6 +92,7 @@ function Incassi({ listino, categorie }) {
   // Le ore campo fatte nelle giornate chiuse del periodo (quantità × ore delle voci del listino).
   const ore = useMemo(() => oreCampo(righe, listino), [righe, listino]);
   const [vediOre, setVediOre] = useState(false);
+  const giornate = useMemo(() => giornatePerAndamento(chiusure, righe, acconti, listino), [chiusure, righe, acconti, listino]);
   const giorni = chiusure.length;
   const periodoTesto = dicituraPeriodo(periodo, 'del');
 
@@ -196,6 +199,7 @@ function Incassi({ listino, categorie }) {
           </div>
         )}
       </div>
+      {giorni > 0 && <div className="albatros-card"><GiorniSettimana giornate={giornate} /></div>}
     </div>
   );
 }

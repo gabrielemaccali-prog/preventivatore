@@ -56,11 +56,13 @@ function EditorCategorie({ tabella, categorie, usi, ricarica, titolo, nota }) {
     if (nome === c.nome) return setInModifica(null);
     if (await scrivi(() => supabase.from(tabella).update({ nome }).eq('id', c.id))) setInModifica(null);
   };
-  const sposta = async (sorelle, i, verso) => {
+  // Sposta una categoria fra le sue sorelle (con le frecce o trascinandola) e rinumera tutte 1..n:
+  // l'ordine scritto qui è quello di tendine, filtri e viste.
+  const riordina = async (sorelle, da, a) => {
+    if (da === a || da < 0 || a < 0 || a >= sorelle.length) return;
     const nuovo = [...sorelle];
-    const j = i + verso;
-    if (j < 0 || j >= nuovo.length) return;
-    [nuovo[i], nuovo[j]] = [nuovo[j], nuovo[i]];
+    const [presa] = nuovo.splice(da, 1);
+    nuovo.splice(a, 0, presa);
     await scrivi(async () => {
       for (const [k, c] of nuovo.entries()) {
         if (c.ordine === k + 1) continue;
@@ -70,6 +72,19 @@ function EditorCategorie({ tabella, categorie, usi, ricarica, titolo, nota }) {
       return { error: null };
     });
   };
+  const sposta = (sorelle, i, verso) => riordina(sorelle, i, i + verso);
+  // Il trascinamento: si prende una riga e la si lascia su una sorella, che le fa posto.
+  const [trascinata, setTrascinata] = useState(null);
+  const [sopra, setSopra] = useState(null);
+  const trascinabile = (c, sorelle, i, attivo) => (!attivo ? {} : {
+    draggable: true,
+    onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; setTrascinata(c.id); },
+    onDragEnd: () => { setTrascinata(null); setSopra(null); },
+    onDragOver: (e) => { if (trascinata != null && sorelle.some(x => x.id === trascinata)) { e.preventDefault(); setSopra(c.id); } },
+    onDragLeave: () => setSopra(x => (x === c.id ? null : x)),
+    onDrop: (e) => { e.preventDefault(); const da = sorelle.findIndex(x => x.id === trascinata); setTrascinata(null); setSopra(null); if (da >= 0) riordina(sorelle, da, i); },
+  });
+  const stileTrascina = (c) => ({ cursor: 'grab', ...(sopra === c.id && trascinata !== c.id ? { boxShadow: 'inset 0 2px 0 #2563eb' } : {}), ...(trascinata === c.id ? { opacity: 0.4 } : {}) });
   const elimina = async (c) => {
     if (!window.confirm(`Eliminare "${c.nome}"?`)) return;
     await scrivi(() => supabase.from(tabella).delete().eq('id', c.id));
@@ -79,7 +94,8 @@ function EditorCategorie({ tabella, categorie, usi, ricarica, titolo, nota }) {
     const n = usi(c);
     const eliminabile = n === 0 && !(c.figlie?.length);
     return (
-      <div className="albatros-riga" style={{ gap: '8px', opacity: c.attiva ? 1 : 0.55, flexWrap: 'wrap', paddingLeft: sotto ? '28px' : 0 }}>
+      <div className="albatros-riga" {...trascinabile(c, sorelle, i, !inCorso && !inModifica)} title="Trascina per spostarla"
+        style={{ gap: '8px', opacity: c.attiva ? 1 : 0.55, flexWrap: 'wrap', paddingLeft: sotto ? '28px' : 0, ...stileTrascina(c) }}>
         <span style={{ whiteSpace: 'nowrap' }}>
           <button type="button" className="btn-icon-action" title="Su" disabled={inCorso || i === 0} onClick={() => sposta(sorelle, i, -1)}>▲</button>
           <button type="button" className="btn-icon-action" title="Giù" disabled={inCorso || i === sorelle.length - 1} onClick={() => sposta(sorelle, i, 1)}>▼</button>
