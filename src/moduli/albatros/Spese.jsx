@@ -89,7 +89,8 @@ const VISTE = {
 };
 const SPESA_VUOTA = () => ({ id: null, data: giornataDiLavoro(), importo: '', descrizione: '', categoria: null, multicategoria: false, ente: '', metodo: 'contanti' });
 // Stipendi, utili e altri pagamenti a Lama o ai soci sono spese del centro come le altre, con la
-// loro categoria (da scegliere: non se ne propone una). I rimborsi a Lama no: saldano spese già
+// loro categoria (da scegliere: non se ne propone una). Si scrivono solo dal Cruscotto > Tutte le
+// spese, non dalla Cassa. I rimborsi a Lama no: saldano spese già
 // contate, e restano pagamenti nel Cashflow.
 const A_CHI = [{ id: 'lama', label: 'Lama' }, { id: 'soci', label: 'Soci' }];
 const PER_COSA = [{ id: 'stipendio', label: 'Stipendio' }, { id: 'utili', label: 'Utili / prelievo soci' }, { id: 'altro', label: 'Pagamento' }];
@@ -548,7 +549,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
           <label className="albatros-etichetta filtro-largo" style={{ flex: '1 1 180px' }}>Cerca
             <input type="search" value={cerca} placeholder="Descrizione, voce, categoria…" onChange={(e) => setCerca(e.target.value)} className="albatros-campo" />
           </label>
-          {vista === 'contanti' && puoCorreggere && <button type="button" className="btn-outline-annulla albatros-bottone" style={{ alignSelf: 'flex-end' }} title="Stipendi, utili e altri pagamenti a Lama o ai soci: una spesa con la sua categoria" onClick={() => setModulo(PAGAMENTO_VUOTO())}>+ Pagamento</button>}
+          {vista === 'tutte' && puoCorreggere && <button type="button" className="btn-accent-inline albatros-bottone" style={{ alignSelf: 'flex-end' }} title="Stipendi, utili e altri pagamenti a Lama o ai soci: una spesa con la sua categoria" onClick={() => setModulo(PAGAMENTO_VUOTO())}>+ Pagamento</button>}
           {vista === 'contanti' && <button type="button" className="btn-accent-inline albatros-bottone" style={{ alignSelf: 'flex-end' }} onClick={() => setModulo(SPESA_VUOTA())}>+ Nuova spesa</button>}
           {/* Gli stati vanno a capo, in una riga loro con i totali a destra, come nel modulo Spese di BFM. */}
           <div style={{ flexBasis: '100%', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
