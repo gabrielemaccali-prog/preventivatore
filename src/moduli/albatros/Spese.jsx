@@ -481,7 +481,9 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
         ))}
       </nav>}
 
-      {vista === 'banca' && puoCorreggere && (
+      {/* Il caricamento dell'estratto conto lo vede chi vede questa vista (permesso conti_spese, dai
+          ruoli), come nelle Spese di BFM: non serve essere amministratori. */}
+      {vista === 'banca' && (
         <CaricaEstrattoAlbatros user={user} categorie={categorie} ultimoConto={[...banca.caricamenti].reverse().find(c => c.conto)?.conto || null} onCaricato={carica} />
       )}
       {vista === 'banca' && puoCorreggere && <SpeseNascoste speseBanca={speseDaBanca} onCambiate={carica} />}
