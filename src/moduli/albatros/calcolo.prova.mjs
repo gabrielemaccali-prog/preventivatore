@@ -7,6 +7,8 @@ import {
 } from './calcolo.js';
 import { giornatePerAndamento, andamentoSettimanale, settimaneAndamento, nonInBanca, spesePerCategoria, conVociOneri, voceDaCompletare, dettaglioSpesa as dettaglioProva, voceCorreggibile as correggibileProva, alberoCategorie, posizioniAlbero, oreCampo, categoriaConOreCampo, testoOre, foglieCategorie, categoriaFoglia, conSottocategorie, importoInCategorie, nomeCategoria, idCategoriaScelta } from './calcolo.js';
 import { movimentiNonContabilizzati, contabilizzatoDi, eIncassoPos, eVersamentoContanti, naturaEntrata, mittenteDi, causaleEntrataDi, versamentoManualeDa, trasferimentiDoppi, elaboraAlbatros, ePrelievo, principaleDi, usciteDaImportare, dataCompetenza, saldoAllInizio, spesaDaMovimento, spesaManualeDa, categoriaProposta, eOnereBancario, chiaveControparte } from './banca.js';
+import { giornataDaProporre, giornateNonChiuse } from './calcolo.js';
+import { espandiRighe, composizioneDaCopiare, voceComposta, sommaComponenti, totaleRiga, sommaRighe } from './calcolo.js';
 import { missioneAperta, missioneScaduta, confrontaMissioni, campiCambioStato, statoDopoAttivita, avanzamento, attivitaScaduta } from './regoleMissioni.js';
 
 const r2t = (n) => Math.round(n * 100) / 100;
@@ -350,6 +352,8 @@ verifica('categorie: il nome col padre', 'Bar › Bibite', nomeCategoria(catAlbe
 verifica('categorie: il filtro su Bar prende anche le figlie', '1,2,3', conSottocategorie(catAlbero, 1).join());
 verifica('categorie: importo in Bar con le figlie', 70, importoInCategorie({ importo: 100, multicategoria: true }, [{ importo: 40, categoria_id: 2 }, { importo: 30, categoria_id: 3 }, { importo: 30, categoria_id: 4 }], [1, 2, 3]));
 verifica('categorie: la prima scelta è una foglia', 2, idCategoriaScelta(null, catAlbero, 'spesa'));
+verifica('categorie: nel listino una voce nuova non prende la prima categoria da sola', undefined, idCategoriaScelta(null, catAlbero, 'listino'));
+verifica('categorie: nel listino "Senza categoria" è null', null, idCategoriaScelta('', catAlbero, 'listino'));
 verifica('categorie: posizioni in ordine d\'albero', '1:0 2:1 3:2 5:3 4:4', [...posizioniAlbero(catAlbero, 'spesa')].map(([id, i]) => `${id}:${i}`).join(' '));
 const listinoOre = [{ id: 1, nome: 'Campo 1h', ore_campo: 1 }, { id: 2, nome: 'Campo sconto 1,5h', ore_campo: 1.5, tariffa_speciale: true }, { id: 3, nome: 'Birra' }];
 const giornateProva = giornatePerAndamento([
@@ -388,6 +392,48 @@ verifica('da completare: le commissioni no', false, voceDaCompletare(vociLasi[7]
 verifica('da completare: chiunque completa una voce salvata senza categoria', true, correggibileProva({ salvata: true, categoria_id: null }, false, catAlbero));
 verifica('da completare: ma non una salvata con la categoria', false, correggibileProva({ salvata: true, categoria_id: 2 }, false, catAlbero));
 verifica('commissioni: una spesa semplice resta uguale', undefined, conVociOneri([{ id: 8, importo: 10 }], {}, new Map([[8, 0.5]]), [])[8]);
+
+// ---------- voci composte e feste ----------
+const merenda = { id: 50, nome: 'Merenda', prezzo: 7, componenti: [{ componente_id: 51, quantita: 1, importo: 5 }, { componente_id: 52, quantita: 1, importo: 2 }] };
+const copia = composizioneDaCopiare(merenda);
+verifica('composta: la voce con componenti è composta', true, voceComposta(merenda));
+verifica('composta: una voce semplice no', false, voceComposta({ id: 1, componenti: [] }));
+verifica('composta: niente da copiare per una voce semplice', null, composizioneDaCopiare({ id: 1 }));
+verifica('composta: i componenti sommano al prezzo', 7, sommaComponenti(merenda.componenti));
+const rigaMerenda = { chiusura_id: 9, voce_id: 50, quantita: 3, prezzo: 7, componenti: copia };
+const esplosa = espandiRighe([rigaMerenda, { chiusura_id: 9, voce_id: 1, quantita: 2, prezzo: 1 }]);
+verifica('composta: la riga si divide nei componenti', 3, esplosa.length);
+verifica('composta: alla pizza 3 × 5', 15, totaleRiga(esplosa[0]));
+verifica('composta: alla coca 3 × 2', 6, totaleRiga(esplosa[1]));
+verifica('composta: 3 pizze', 3, esplosa[0].quantita);
+verifica('composta: ricorda la voce composta', 50, esplosa[1].da_voce_id);
+verifica('composta: la riga semplice resta com è', 2, totaleRiga(esplosa[2]));
+verifica('composta: il totale non cambia', sommaRighe([rigaMerenda, { quantita: 2, prezzo: 1 }]), sommaRighe(esplosa));
+const scontata = espandiRighe([{ ...rigaMerenda, quantita: 1, prezzo: 6 }]);
+verifica('composta: a prezzo diverso si divide in proporzione', 4.29, totaleRiga(scontata[0]));
+verifica('composta: i centesimi avanzati all ultimo', 6, r2t(totaleRiga(scontata[0]) + totaleRiga(scontata[1])));
+const esplosaJson = espandiRighe([{ ...rigaMerenda, componenti: [{ importo: 2, voce_id: 52, quantita: 2 }] }]);
+verifica('composta: la quantità del componente moltiplica', 6, esplosaJson[0].quantita);
+const oreComposte = oreCampo([{ voce_id: 60, quantita: 2, prezzo: 100, componenti: [{ voce_id: 61, quantita: 1, importo: 80 }, { voce_id: 50, quantita: 1, importo: 20 }] }],
+  [{ id: 61, ore_campo: 1.5 }, { id: 60, ore_campo: 9 }]);
+verifica('composta: le ore campo vengono dai componenti', 3, oreComposte.ore);
+verifica('feste: incrementa la riga della stessa festa', 7, rigaDaIncrementare([{ id: 6, voce_id: 1, prezzo: 1 }, { id: 7, voce_id: 1, prezzo: 1, festa_id: 3 }], { id: 1, prezzo: 1 }, 3)?.id);
+verifica('feste: fuori dalla festa incrementa la riga senza festa', 6, rigaDaIncrementare([{ id: 7, voce_id: 1, prezzo: 1, festa_id: 3 }, { id: 6, voce_id: 1, prezzo: 1, festa_id: null }], { id: 1, prezzo: 1 })?.id);
+verifica('composta: incrementa la riga con la stessa composizione (chiavi riordinate)', 8,
+  rigaDaIncrementare([{ id: 8, voce_id: 50, prezzo: 7, componenti: [{ importo: 5, voce_id: 51, quantita: 1 }, { importo: 2, voce_id: 52, quantita: 1 }] }], merenda)?.id);
+verifica('composta: composizione cambiata, riga nuova', null,
+  rigaDaIncrementare([{ id: 8, voce_id: 50, prezzo: 7, componenti: [{ importo: 7, voce_id: 51, quantita: 1 }] }], merenda));
+
+// ---------- giornata da proporre ----------
+const chiuso = (data) => ({ data, chiusa_il: 'x' });
+const settimanaChiusa = ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map(chiuso);
+verifica('proposta: ieri senza chiusura, oggi vuota → ieri', '2026-12-05', giornataDaProporre('2026-12-06', settimanaChiusa));
+verifica('proposta: oggi già iniziata → oggi', '2026-12-06', giornataDaProporre('2026-12-06', [...settimanaChiusa, { data: '2026-12-06', chiusa_il: null }]));
+verifica('proposta: tutto chiuso (anche a centro chiuso) → oggi', '2026-12-06', giornataDaProporre('2026-12-06', [...settimanaChiusa, { ...chiuso('2026-12-05'), centro_chiuso: true }]));
+verifica('proposta: una giornata iniziata e aperta vince sempre', '2026-12-03', giornataDaProporre('2026-12-06', [{ data: '2026-12-03', chiusa_il: null }, { data: '2026-12-06', chiusa_il: null }]));
+verifica('proposta: un giorno dimenticato a metà settimana', '2026-12-02', giornataDaProporre('2026-12-06', settimanaChiusa.filter(c => c.data !== '2026-12-02').concat(chiuso('2026-12-05'))));
+verifica('proposta: oltre la settimana non conta', '2026-12-06', giornataDaProporre('2026-12-06', [...settimanaChiusa, chiuso('2026-12-05'), { data: '2026-11-20', chiusa_il: null }]));
+verifica('non chiuse: i giorni senza chiusura della settimana', 2, giornateNonChiuse('2026-12-06', settimanaChiusa.filter(c => c.data !== '2026-12-02')).length);
 
 const falliti = esiti.filter(e => !e.ok);
 esiti.forEach(e => console.log(`${e.ok ? 'ok  ' : 'NO  '} ${e.caso}${e.ok ? '' : ` — atteso ${e.atteso}, ottenuto ${e.ottenuto}`}`));

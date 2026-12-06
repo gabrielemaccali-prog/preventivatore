@@ -53,7 +53,11 @@ function Configuratore({ categorie, ricaricaCategorie, listino, puoCorreggere, s
   const usiDi = (c) => (c.tipo === 'listino' ? listino.filter(v => v.categoria_id === c.id).length : usiSpese[c.id] || 0);
   const descriviUsi = (c) => {
     const n = usiDi(c);
-    if (c.tipo === 'listino') return n === 1 ? '1 voce' : `${n} voci`;
+    // Anche le voci disattivate tengono la categoria, ma nel Listino si vedono solo con "Anche disattivate".
+    if (c.tipo === 'listino') {
+      const spente = listino.filter(v => v.categoria_id === c.id && !v.attiva).length;
+      return `${n === 1 ? '1 voce' : `${n} voci`}${spente ? ` (${spente === n ? (n === 1 ? 'disattivata' : 'tutte disattivate') : `${spente} disattivat${spente === 1 ? 'a' : 'e'}`})` : ''}`;
+    }
     return n === 1 ? '1 spesa' : `${n} spese`;
   };
 

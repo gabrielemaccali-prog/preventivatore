@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { supabase, leggiTutte } from '../../lib/supabaseClient'
 import { formattaDataGGMMAAAA } from '../../lib/utils'
-import { euro, r2, num, totaleRiga, conVociOneri, alberoCategorie, periodoIniziale, intervalloPeriodo, dicituraPeriodo, etichettaEnte, etichettaMetodoSpesa, nonInBanca, spesePerCategoria, DA_DETTAGLIARE } from './calcolo'
+import { euro, r2, num, totaleRiga, conVociOneri, alberoCategorie, periodoIniziale, intervalloPeriodo, dicituraPeriodo, etichettaEnte, etichettaMetodoSpesa, nonInBanca, spesePerCategoria, DA_DETTAGLIARE, espandiRighe } from './calcolo'
 import IconaCategoria from './IconaCategoria'
 import FiltroPeriodo from './FiltroPeriodo'
 
@@ -55,7 +55,7 @@ function CruscottoSpese({ categorie, listino = [] }) {
     setVociPer(conVociOneri(elenco, mappa, oneriPer, categorie));
     const { data: ch } = await leggiTutte(() => supabase.from('albatros_chiusure').select('id').gte('data', da).lte('data', al).not('chiusa_il', 'is', null).order('id'));
     const { data: rg } = (ch || []).length
-      ? await leggiTutte(() => supabase.from('albatros_righe').select('voce_id, quantita, prezzo').in('chiusura_id', ch.map(c => c.id)).order('id'))
+      ? await leggiTutte(() => supabase.from('albatros_righe').select('*').in('chiusura_id', ch.map(c => c.id)).order('id'))
       : { data: [] };
     setSpese(elenco);
     setRigheIncasso(rg || []);
@@ -71,7 +71,8 @@ function CruscottoSpese({ categorie, listino = [] }) {
     // L'incasso per categoria del listino (una principale somma le sue sottocategorie).
     const voci = new Map(listino.map(v => [v.id, v]));
     const incassoPer = new Map();
-    righeIncasso.forEach(r => { const id = voci.get(r.voce_id)?.categoria_id; if (id != null) incassoPer.set(id, r2((incassoPer.get(id) || 0) + totaleRiga(r))); });
+    // Le voci composte vanno alle categorie delle voci che le compongono.
+    espandiRighe(righeIncasso).forEach(r => { const id = voci.get(r.voce_id)?.categoria_id; if (id != null) incassoPer.set(id, r2((incassoPer.get(id) || 0) + totaleRiga(r))); });
     const alberoListino = alberoCategorie(categorie, 'listino', { ancheArchiviate: true });
     const incassoDi = (c) => r2((incassoPer.get(c.id) || 0) + c.figlie.reduce((t, f) => t + (incassoPer.get(f.id) || 0), 0));
     const vuoto = { totale: 0, spese: [] };

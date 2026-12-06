@@ -66,7 +66,7 @@ function StoricoChiusure({ puoCorreggere, utenti, onApri }) {
   const riapri = async (ch) => {
     if (!window.confirm(`Riaprire la giornata del ${formattaDataGGMMAAAA(ch.data)}?`)) return;
     setInCorso(true);
-    const { error } = await supabase.from('albatros_chiusure').update({ chiusa_il: null, chiusa_da: null }).eq('id', ch.id);
+    const { error } = await supabase.from('albatros_chiusure').update({ chiusa_il: null, chiusa_da: null, centro_chiuso: false }).eq('id', ch.id);
     setInCorso(false);
     if (error) return alert(`Errore: ${error.message}`);
     carica();
@@ -147,7 +147,7 @@ function StoricoChiusure({ puoCorreggere, utenti, onApri }) {
                       ? euro(g.ritirato)
                       : <span className="albatros-tenue">—</span>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      {g.chiusura.chiusa_il ? <span className="albatros-badge chiusa mini">Chiusa</span> : <span className="albatros-badge aperta mini">Aperta</span>}
+                      {g.chiusura.centro_chiuso ? <span className="albatros-badge mini" title="Il centro non ha lavorato: nessun incasso">Centro chiuso</span> : g.chiusura.chiusa_il ? <span className="albatros-badge chiusa mini">Chiusa</span> : <span className="albatros-badge aperta mini">Aperta</span>}
                       {acconti.some(a => a.data_riferimento === g.chiusura.data && accontoConfermabile(a, oggi)) && <span className="albatros-badge da-specificare mini" title="C'è un acconto per questa giornata da confermare: tocca la riga, si conferma dalla Giornata">Acconto da confermare</span>}
                       {daSpecificare(g.chiusura, g) && <span className="albatros-badge da-specificare mini" title={`Residuo non spiegato: ${euro(g.nonSpecificato)}`}>Da specificare {euro(g.nonSpecificato)}</span>}
                       {g.chiusura.chiusa_il && g.nonSpecificato < 0 && <span className="albatros-badge oltre mini" title="Il battuto supera l'incassato">Battuto oltre {euro(-g.nonSpecificato)}</span>}

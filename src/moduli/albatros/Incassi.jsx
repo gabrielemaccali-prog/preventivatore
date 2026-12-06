@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { supabase, leggiTutte } from '../../lib/supabaseClient'
-import { quadratura, totaleRiga, euro, r2, num, alberoCategorie, oreCampo, testoOre, periodoIniziale, intervalloPeriodo, accontiConfermati, dicituraPeriodo, giornatePerAndamento } from './calcolo'
+import { quadratura, totaleRiga, euro, r2, num, alberoCategorie, oreCampo, testoOre, periodoIniziale, intervalloPeriodo, accontiConfermati, dicituraPeriodo, giornatePerAndamento, espandiRighe } from './calcolo'
 import { ICONE_CATEGORIA } from './iconeCategoria'
 import IconaCategoria from './IconaCategoria'
 import FiltroPeriodo from './FiltroPeriodo'
@@ -13,6 +13,8 @@ import GiorniSettimana from './GiorniSettimana'
 // sue voci.
 // Gli acconti confermati sono incasso della giornata per cui erano stati versati; quelli trattenuti
 // dopo una disdetta sono incasso senza evento, e hanno una riga loro.
+// Le voci composte (Merenda = Pizza + Coca Cola) contano con le voci che le compongono, nelle loro
+// categorie (vedi espandiRighe).
 // Sotto le categorie, l'andamento per giorno della settimana (GiorniSettimana).
 // ============================================================
 
@@ -33,9 +35,10 @@ function Incassi({ listino, categorie }) {
     // In un anno le righe superano il limite di una lettura: si leggono a pagine.
     const { data: ch } = await leggiTutte(() => supabase.from('albatros_chiusure').select('*')
       .gte('data', da).lte('data', al).not('chiusa_il', 'is', null).order('id'));
-    const elenco = ch || [];
+    // Le giornate a centro chiuso non hanno incassi: non contano nelle giornate né nelle medie.
+    const elenco = (ch || []).filter(c => !c.centro_chiuso);
     const { data: rg } = elenco.length
-      ? await leggiTutte(() => supabase.from('albatros_righe').select('chiusura_id, voce_id, quantita, prezzo').in('chiusura_id', elenco.map(c => c.id)).order('id'))
+      ? await leggiTutte(() => supabase.from('albatros_righe').select('*').in('chiusura_id', elenco.map(c => c.id)).order('id'))
       : { data: [] };
     // Senza sql/albatros_acconti.sql la tabella non c'è: si conta senza acconti.
     const { data: ac } = await supabase.from('albatros_acconti').select('*')
@@ -56,13 +59,14 @@ function Incassi({ listino, categorie }) {
     const incassatoGiornate = r2(chiusure.reduce((t, c) => t + quadratura(c, [], accontiConfermati(acconti, c.data)).incassato, 0) + accontiSenzaGiornata);
     const incassato = r2(incassatoGiornate + trattenuti);
     const perCategoria = new Map();
-    righe.forEach(r => {
+    espandiRighe(righe).forEach(r => {
       const voce = voci.get(r.voce_id);
       const chiave = voce?.categoria_id ?? SENZA_CATEGORIA;
       const gruppo = perCategoria.get(chiave) || { totale: 0, voci: new Map() };
       gruppo.totale = r2(gruppo.totale + totaleRiga(r));
-      const v = gruppo.voci.get(r.voce_id) || { nome: voce?.nome || '?', quantita: 0, totale: 0 };
+      const v = gruppo.voci.get(r.voce_id) || { nome: voce?.nome || '?', quantita: 0, totale: 0, composte: new Set() };
       v.quantita = r2(v.quantita + num(r.quantita));
+      if (r.da_voce_id != null) v.composte.add(voci.get(r.da_voce_id)?.nome || '?');
       v.totale = r2(v.totale + totaleRiga(r));
       gruppo.voci.set(r.voce_id, v);
       perCategoria.set(chiave, gruppo);
@@ -181,7 +185,7 @@ function Incassi({ listino, categorie }) {
                         {aperto && gruppo && x.figlie.map(f => riga(f, true))}
                         {aperto && !gruppo && vociOrdinate.map(v => (
                           <tr key={v.nome} className="albatros-incassi-voce">
-                            <td colSpan={2} style={{ paddingLeft: sotto ? '52px' : undefined }}>{v.nome} <span className="albatros-tenue">· {String(v.quantita).replace('.', ',')}</span></td>
+                            <td colSpan={2} style={{ paddingLeft: sotto ? '52px' : undefined }}>{v.nome} <span className="albatros-tenue">· {String(v.quantita).replace('.', ',')}{v.composte.size > 0 && ` · anche da ${[...v.composte].join(', ')}`}</span></td>
                             <td className="num">{euro(v.totale)}</td>
                             <td className="num albatros-tenue">{x.totale > 0 ? `${Math.round((v.totale / x.totale) * 100)}%` : ''}</td>
                           </tr>

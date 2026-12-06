@@ -7,7 +7,7 @@ import Spese from './Spese'
 import Listino from './Listino'
 import Cruscotto from './Cruscotto'
 import Missioni from './Missioni'
-import { giornataDiLavoro } from './calcolo'
+import { giornataDiLavoro, aggiungiGiorni, giornataDaProporre } from './calcolo'
 import { SCHEDE_ALBATROS } from './schede'
 
 // ============================================================
@@ -35,10 +35,17 @@ function Albatros({ user, scheda, onScheda, onMissioniCambiate }) {
   const [categorieMancanti, setCategorieMancanti] = useState(null);
 
   const ricaricaListino = async () => {
-    const { data, error } = await supabase.from('albatros_listino').select('*').order('nome');
+    const [{ data, error }, comp] = await Promise.all([
+      supabase.from('albatros_listino').select('*').order('nome'),
+      // Le voci composte (sql/albatros_feste_voci_composte.sql): senza la tabella sono tutte semplici.
+      supabase.from('albatros_listino_componenti').select('*').order('ordine').order('id'),
+    ]);
     setSchemaMancante(error ? error.message : null);
-    setListino(data || []);
-    return data || [];
+    const componentiDi = new Map();
+    (comp.data || []).forEach(c => componentiDi.set(c.voce_id, [...(componentiDi.get(c.voce_id) || []), c]));
+    const elenco = (data || []).map(v => ({ ...v, componenti: componentiDi.get(v.id) || [] }));
+    setListino(elenco);
+    return elenco;
   };
 
   // Le categorie di listino e spese, decise dal Configuratore.
@@ -61,16 +68,15 @@ function Albatros({ user, scheda, onScheda, onMissioniCambiate }) {
   const schedeVisibili = SCHEDE_ALBATROS.filter(s => puoVedere(user, 'albatros', s.id));
   const attiva = (schedeVisibili.find(s => s.id === scheda) || schedeVisibili[0])?.id;
 
-  // La Giornata si apre sull'ultima giornata non chiusa: se l'ultima giornata lavorata prima di oggi
-  // è rimasta aperta (chi chiude la mattina dopo, o il giorno dopo) si va lì, altrimenti su oggi.
-  // Non quando la si apre toccando una giornata nell'elenco delle chiusure.
+  // La Giornata si apre sull'ultima giornata non chiusa (vedi giornataDaProporre): una rimasta
+  // aperta, o ieri se non è stata chiusa e oggi non è ancora iniziata. Non quando la si apre
+  // toccando una giornata nell'elenco delle chiusure.
   useEffect(() => {
     if (attiva !== 'chiusure') return;
     if (apertaDallElenco.current) { apertaDallElenco.current = false; return; }
     const oggi = giornataDiLavoro();
-    supabase.from('albatros_chiusure').select('data, chiusa_il').lt('data', oggi)
-      .order('data', { ascending: false }).limit(1).maybeSingle()
-      .then(({ data: ultima }) => setGiorno(ultima && !ultima.chiusa_il ? ultima.data : oggi));
+    supabase.from('albatros_chiusure').select('data, chiusa_il').lte('data', oggi).gte('data', aggiungiGiorni(oggi, -7))
+      .then(({ data: chiusure }) => setGiorno(giornataDaProporre(oggi, chiusure)));
   }, [attiva]);
 
   if (schedeVisibili.length === 0) return null;

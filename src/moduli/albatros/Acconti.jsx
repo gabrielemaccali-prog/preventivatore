@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useImperativeHandle } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import Icona from '../../components/Icona'
 import { formattaDataGGMMAAAA } from '../../lib/utils'
@@ -10,6 +10,8 @@ import { r2, euro, giornataDiLavoro, METODI_ACCONTO, etichettaMetodoAcconto, eti
 // che si sta quando il cliente paga) e la scheda Chiusure (tutti quelli da confermare, più quelli
 // del periodo). I dati li legge chi lo usa, e dopo ogni cambio li rilegge
 // (onCambiati).
+// Con azioni (un ref) chi lo usa può aprire la finestra del nuovo acconto da un suo tasto (la
+// Giornata lo mette accanto a "+ Scontrino multi"); con soloSeCi, senza acconti non mostra niente.
 // Tutti scrivono un acconto, lo confermano quando il suo giorno è arrivato e registrano la
 // disdetta; rimettere da confermare ed eliminare spetta all'amministratore.
 // ============================================================
@@ -18,7 +20,7 @@ const leggiImporto = (v) => { const n = Number(String(v ?? '').trim().replace(',
 const giornoBreve = (iso) => `${new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'short' })} ${formattaDataGGMMAAAA(iso)}`;
 const CLASSE_STATO = { atteso: 'da-specificare', confermato: 'chiusa', rimborsato: 'oltre', trattenuto: 'aperta' };
 
-function Acconti({ user, listino, categorie, utenti, puoCorreggere, acconti, onCambiati, giorno, conNuovo = true, titolo = 'Acconti', vuoto = 'Nessun acconto.' }) {
+function Acconti({ user, listino, categorie, utenti, puoCorreggere, acconti, onCambiati, giorno, conNuovo = true, titolo = 'Acconti', vuoto = 'Nessun acconto.', azioni, soloSeCi = false }) {
   // L'acconto nuovo in scrittura, e la disdetta in corso: null = finestra chiusa.
   const [nuovo, setNuovo] = useState(null);
   const [disdetta, setDisdetta] = useState(null);
@@ -48,6 +50,9 @@ function Acconti({ user, listino, categorie, utenti, puoCorreggere, acconti, onC
     setNuovo({ cliente: '', voce_id: '', data_riferimento: '', importo: '', metodo: 'contanti', data_versamento: oggi, note: '' });
   };
 
+  useImperativeHandle(azioni, () => ({ apriNuovo }));
+  const nascosto = soloSeCi && acconti.length === 0;
+
   const salvaNuovo = async () => {
     const cliente = nuovo.cliente.trim().replace(/\s+/g, ' ');
     const importo = leggiImporto(nuovo.importo);
@@ -64,7 +69,11 @@ function Acconti({ user, listino, categorie, utenti, puoCorreggere, acconti, onC
       importo, metodo: nuovo.metodo, note: nuovo.note.trim() || null, creato_da: user.id,
     }]));
     if (!fatto) return;
-    if (nuovo.data_riferimento !== giorno) setRegistrato(`Acconto di ${cliente} registrato per il ${formattaDataGGMMAAAA(nuovo.data_riferimento)}: lo ritrovi nella Giornata di quel giorno e nella scheda Chiusure.`);
+    if (nuovo.data_riferimento !== giorno) {
+      const messaggio = `Acconto di ${cliente} registrato per il ${formattaDataGGMMAAAA(nuovo.data_riferimento)}: lo ritrovi nella Giornata di quel giorno e nella scheda Chiusure.`;
+      // Senza elenco non c'è dove scriverlo: lo si dice subito.
+      if (nascosto) alert(messaggio); else setRegistrato(messaggio);
+    }
     setNuovo(null);
   };
 
@@ -104,6 +113,7 @@ function Acconti({ user, listino, categorie, utenti, puoCorreggere, acconti, onC
 
   return (
     <>
+      {!nascosto && <>
       <div className="albatros-testata" style={{ alignItems: 'center' }}>
         <h3 className="albatros-titolo" style={{ margin: 0 }}>{titolo}</h3>
         {conNuovo && <button type="button" className="btn-outline-annulla albatros-bottone" style={{ marginLeft: 'auto' }} onClick={apriNuovo}>+ Acconto</button>}
@@ -140,6 +150,7 @@ function Acconti({ user, listino, categorie, utenti, puoCorreggere, acconti, onC
           </div>
         </div>
       ))}
+      </>}
 
       {nuovo && (
         <div className="modal-form-backdrop" onClick={() => setNuovo(null)}>

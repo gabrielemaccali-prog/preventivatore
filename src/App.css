@@ -1226,6 +1226,15 @@ input.valore-proposto {
 .albatros-tasto:hover { background: #e2e8f0; }
 .albatros-tasto:active { background: #bae6fd; border-color: #38bdf8; transform: scale(0.97); }
 .albatros-tasto-nome { font-size: 0.9rem; font-weight: 600; line-height: 1.2; overflow-wrap: break-word; }
+.albatros-tasto { position: relative; }
+.albatros-tasto.battuta { background: #e0f2fe; border-color: #7dd3fc; }
+.albatros-tasto-qta { position: absolute; top: 6px; right: 8px; padding: 0 6px; border-radius: 999px; background: #0284c7; color: #fff; font-size: 0.72rem; font-weight: 700; line-height: 18px; font-variant-numeric: tabular-nums; }
+/* La griglia della Giornata divisa per sottocategoria, e le sottocategorie sotto la categoria scelta. */
+.albatros-sezione-griglia + .albatros-sezione-griglia { margin-top: 14px; }
+.albatros-sezione-titolo { margin: 0 0 6px 0; gap: 6px; font-size: 0.78rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; }
+.albatros-sezione-titolo span { font-weight: 500; color: #94a3b8; }
+.albatros-sottofiltri { margin-top: -4px; padding: 8px 10px; background: #f8fafc; border-radius: 10px; }
+.albatros-chip.piccolo { padding: 4px 10px; font-size: 0.78rem; }
 .albatros-tasto-prezzo { display: flex; align-items: center; font-size: 0.78rem; color: #475569; font-variant-numeric: tabular-nums; }
 .albatros-riepilogo-chiusura { margin-top: 14px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
 .albatros-overlay { max-width: 620px; background: #fff; }
@@ -1238,6 +1247,19 @@ input.valore-proposto {
 .albatros-icona-categoria { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 7px; margin-right: 6px; vertical-align: middle; }
 .albatros-con-icona { display: inline-flex; align-items: center; }
 .albatros-chip { display: inline-flex; align-items: center; }
+/* Feste nella Giornata: nel battuto una riga col totale, che si apre sul dettaglio delle voci. */
+.albatros-nuova-festa { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; font-size: 0.82rem; }
+.albatros-festa { margin-top: 10px; padding: 6px 12px; border: 1px solid #f5d0fe; border-radius: 10px; background: #fdf4ff; }
+.albatros-festa-testa { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #86198f; }
+.albatros-festa.aperta .albatros-festa-testa { padding-bottom: 6px; border-bottom: 1px solid #f5d0fe; }
+.albatros-festa-testa > strong:last-child { margin-left: auto; color: #0f172a; font-variant-numeric: tabular-nums; }
+.albatros-festa-apri { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.albatros-festa-apri:hover { background: none; color: #701a75; }
+.albatros-freccia { width: 12px; color: #a21caf; }
+.albatros-festa-azioni { display: inline-flex; align-items: center; gap: 4px; }
+.albatros-festa .albatros-riga { border-bottom-color: #f5d0fe; }
+.albatros-festa .albatros-riga:last-child { border-bottom: 0; }
+.albatros-sposta-festa { margin-top: 3px; max-width: 100%; height: 26px; font-size: 0.74rem; color: #64748b; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; }
 .albatros-chip .albatros-icona-categoria { margin-right: 5px; }
 .albatros-scelta-icona { padding: 3px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; cursor: pointer; line-height: 0; }
 .albatros-scelta-icona .albatros-icona-categoria { margin-right: 0; }
@@ -1279,6 +1301,9 @@ input.valore-proposto {
 .albatros-cifre > .albatros-cifra-saldo { background: #0f172a; border-color: #0f172a; }
 .albatros-cifra-saldo span, .albatros-cifra-saldo small { color: #cbd5e1 !important; }
 .albatros-cifra-saldo strong { color: #fff !important; font-size: 1.5rem !important; }
+.albatros-data-con-giorno { display: flex; align-items: center; gap: 10px; }
+.albatros-data-con-giorno .albatros-campo { flex: 0 1 170px; min-width: 0; }
+.albatros-giorno-settimana { font-weight: 600; color: #0f172a; text-transform: capitalize; white-space: nowrap; }
 .albatros-giorno { display: inline-block; min-width: 30px; color: #64748b; text-transform: capitalize; }
 .albatros-barra-incasso { height: 10px; background: #f1f5f9; border-radius: 4px; overflow: hidden; min-width: 80px; }
 .albatros-barra-incasso > div { height: 100%; border-radius: 0 4px 4px 0; }
@@ -1435,4 +1460,31 @@ input.albatros-campo.albatros-importo-grande { font-size: 1.25rem; }
   .filtri-telefono > div { margin-left: 0 !important; text-align: left !important; flex-basis: 100%; }
   /* Gli overlay di modifica, su una colonna. */
   .albatros-griglia-2 { grid-template-columns: 1fr; }
+}
+
+/* La Giornata come una cassa: le voci a sinistra, lo scontrino a destra sempre visibile. Sul
+   telefono lo scontrino è una barra in basso che si apre a foglio. */
+.albatros-azioni-testa { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; align-items: center; }
+.albatros-cassa { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.albatros-cassa > .albatros-card { margin-bottom: 0; }
+.albatros-voci-testa { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px dashed #e2e8f0; font-size: 0.8rem; }
+.albatros-scontrino { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+.albatros-scontrino-testa { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 2px solid #0f172a; }
+.albatros-scontrino-testa strong { margin-left: auto; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.albatros-scontrino-chiudi { display: none; border: 0; background: none; font-size: 1.1rem; color: #64748b; cursor: pointer; }
+.albatros-ultima { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: #dcfce7; color: #166534; font-size: 0.85rem; font-weight: 600; animation: albatros-lampo 1.2s ease-out; }
+.albatros-riga.appena { animation: albatros-lampo 1.2s ease-out; }
+@keyframes albatros-lampo { from { background: #bbf7d0; } to { background: transparent; } }
+.albatros-ultima { animation-name: albatros-lampo-ultima; }
+@keyframes albatros-lampo-ultima { from { background: #86efac; } to { background: #dcfce7; } }
+.albatros-barra-scontrino, .albatros-cassa-sfondo { display: none; }
+@media (max-width: 900px) {
+  .albatros-cassa { grid-template-columns: minmax(0, 1fr); padding-bottom: 64px; }
+  .albatros-scontrino { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 60; max-height: 85vh; margin: 0; border-radius: 16px 16px 0 0; transform: translateY(105%); transition: transform 0.2s ease-out; }
+  .albatros-scontrino.aperto { transform: translateY(0); }
+  .albatros-scontrino-chiudi { display: inline-block; }
+  .albatros-cassa-sfondo.aperto { display: block; position: fixed; inset: 0; z-index: 59; background: rgba(15, 23, 42, 0.35); }
+  .albatros-barra-scontrino { display: flex; position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border: 0; border-radius: 12px; background: #0f172a; color: #fff; font-size: 0.95rem; cursor: pointer; }
+  .albatros-barra-scontrino strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+  .albatros-azioni-testa { margin-left: 0; width: 100%; }
 }

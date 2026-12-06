@@ -40,7 +40,9 @@ export const categoriaConOreCampo = (categorie, id) => {
   return !!padre?.ore_campo;
 };
 // Le ore campo fatte nelle righe (quantità × ore della voce), quelle a tariffa speciale, e per voce.
+// Le voci composte contano con le voci che le compongono (vedi espandiRighe).
 export function oreCampo(righe, listino) {
+  righe = espandiRighe(righe);
   const voci = new Map((listino || []).map(v => [v.id, v]));
   const perVoce = new Map();
   let ore = 0, speciali = 0;
@@ -71,8 +73,10 @@ export const nomeCategoria = (categorie, id) => {
 };
 // Valore di una tendina di categoria: null = nessuna scelta ancora, vale la prima categoria
 // sceglibile; '' = senza categoria; altrimenti l'id come testo.
+// Nel listino una voce nuova non prende la prima categoria da sola (era così che le voci finivano
+// in una categoria a caso): finché non si sceglie, la categoria è undefined, "da scegliere".
 export const idCategoriaScelta = (valore, categorie, tipo) =>
-  (valore == null ? (foglieCategorie(categorie, tipo)[0]?.id ?? null) : (Number(valore) || null));
+  (valore == null ? (tipo === 'listino' ? undefined : (foglieCategorie(categorie, tipo)[0]?.id ?? null)) : (Number(valore) || null));
 
 // Chi può pagare una spesa: solo questi tre enti.
 export const ENTI = [
@@ -299,7 +303,8 @@ export function intervalloPeriodo({ tipo, mese, lunedi, anno }) {
   return [`${mese}-01`, isoDi(new Date(a, m, 0))];
 }
 
-export const totaleRiga = (r) => r2(num(r.quantita) * num(r.prezzo));
+// Una riga che viene da una voce composta (espandiRighe) ha già il suo importo.
+export const totaleRiga = (r) => (r.importo != null ? r2(r.importo) : r2(num(r.quantita) * num(r.prezzo)));
 export const sommaRighe = (righe) => r2((righe || []).reduce((s, r) => s + totaleRiga(r), 0));
 
 // La quadratura di una giornata. chiusura.contanti sono i contanti INCASSATI, senza il fondo cassa:
@@ -384,11 +389,37 @@ export const daSpecificare = (chiusura, q) => !!chiusura?.chiusa_il && q.nonSpec
 // Una giornata chiusa senza fondo cassa (di solito chiusa prima che il fondo esistesse): il fondo
 // si può ancora scrivere, perché è riempire un campo vuoto. Uno già scritto si cambia riaprendo.
 export const fondoDaSpecificare = (chiusura) =>
-  !!chiusura?.chiusa_il && chiusura.fondo_partenza == null && chiusura.fondo_lasciato == null;
+  !!chiusura?.chiusa_il && !chiusura.centro_chiuso && chiusura.fondo_partenza == null && chiusura.fondo_lasciato == null;
 
 // Si sta chiudendo la giornata di oggi in pieno giorno, e ieri non risulta chiusa: quasi certamente
 // è la chiusura di ieri sera fatta il giorno dopo. ora = ora del giorno (0-23); la serata finisce
 // alle 5 (giornataDiLavoro), quindi tra le 5 e le 17 "oggi" non è ancora stato lavorato.
+// I giorni dell'ultima settimana prima di oggi non chiusi, dal più recente: quelli iniziati e
+// rimasti aperti (iniziata = true) e quelli senza niente di scritto. Un giorno in cui il centro non
+// ha lavorato si chiude a mano ("Centro chiuso"), quindi un giorno senza chiusura è da chiudere.
+// chiusure = { data, chiusa_il } (almeno quelle della settimana).
+export function giornateNonChiuse(oggi, chiusure, giorni = 7) {
+  const per = new Map((chiusure || []).map(c => [c.data, c]));
+  const elenco = [];
+  for (let i = 1; i <= giorni; i++) {
+    const data = aggiungiGiorni(oggi, -i);
+    const c = per.get(data);
+    if (!c?.chiusa_il) elenco.push({ data, iniziata: !!c });
+  }
+  return elenco;
+}
+// La giornata su cui aprire la Giornata:
+// 1. la più recente iniziata e rimasta aperta, nella settimana (chi chiude la mattina dopo);
+// 2. se oggi non c'è ancora niente, il giorno non chiuso più recente della settimana;
+// 3. altrimenti oggi.
+export function giornataDaProporre(oggi, chiusure) {
+  const nonChiuse = giornateNonChiuse(oggi, chiusure);
+  const iniziata = nonChiuse.find(g => g.iniziata);
+  if (iniziata) return iniziata.data;
+  if ((chiusure || []).some(c => c.data === oggi)) return oggi;
+  return nonChiuse[0]?.data ?? oggi;
+}
+
 export const forseChiusuraDiIeri = (data, oggi, ora, ieriChiusa) => data === oggi && ora >= 5 && ora < 17 && !ieriChiusa;
 
 // Una giornata chiusa non si modifica, nemmeno dall'amministratore: prima la riapre.
@@ -409,9 +440,48 @@ export const aggiuntaConsentita = (chiusura, battuto, aggiunta, acconti = 0) =>
   chiusuraModificabile(chiusura) || r2(num(battuto) + num(aggiunta)) <= quadratura(chiusura, [], acconti).incassato;
 
 // Toccare una voce frequente aggiunge 1 alla riga uguale già presente (stessa voce, stesso
-// prezzo) invece di accumulare righe da una unità.
-export const rigaDaIncrementare = (righe, voce) =>
-  (righe || []).find(r => r.voce_id === voce.id && r2(r.prezzo) === r2(voce.prezzo)) || null;
+// prezzo, stessa festa, stessa composizione) invece di accumulare righe da una unità.
+export const rigaDaIncrementare = (righe, voce, festaId = null) =>
+  (righe || []).find(r => r.voce_id === voce.id && r2(r.prezzo) === r2(voce.prezzo) && (r.festa_id ?? null) === (festaId ?? null)
+    && chiaveComposizione(r.componenti) === chiaveComposizione(composizioneDaCopiare(voce))) || null;
+
+// --- Voci composte (sql/albatros_feste_voci_composte.sql) ---
+// Una voce del listino può essere fatta di altre voci: Merenda 7 € = Pizza 5 € + Coca Cola 2 €.
+// voce.componenti (da albatros_listino_componenti) = [{ componente_id, quantita, importo }]: per
+// una unità della voce, quante unità del componente e quanto valgono in tutto. Gli importi
+// sommano al prezzo della voce.
+export const voceComposta = (voce) => (voce?.componenti || []).length > 0;
+export const sommaComponenti = (componenti) => r2((componenti || []).reduce((t, c) => t + num(c.importo), 0));
+// La composizione da copiare sulla riga quando si batte la voce (albatros_righe.componenti), o
+// null per una voce semplice: come il prezzo, cambiare il listino non riscrive il passato.
+export const composizioneDaCopiare = (voce) => (voceComposta(voce)
+  ? voce.componenti.map(c => ({ voce_id: c.componente_id, quantita: num(c.quantita) || 1, importo: r2(c.importo) }))
+  : null);
+// Per confrontare due composizioni: il jsonb di Postgres riordina le chiavi.
+const chiaveComposizione = (componenti) => (Array.isArray(componenti) && componenti.length
+  ? componenti.map(c => `${c.voce_id}:${r2(c.quantita)}:${r2(c.importo)}`).join('|')
+  : '');
+// Le righe con le voci composte sostituite dalle voci che le compongono, per le statistiche
+// (incasso per categoria, ore campo). Il totale della riga si divide in proporzione agli importi
+// della composizione copiata, anche se la riga è stata battuta a un prezzo diverso, e i centesimi
+// avanzati vanno all'ultimo componente: la somma resta quella della riga. Ogni riga nata da un
+// componente ha importo (vedi totaleRiga) e da_voce_id, la voce composta da cui viene.
+// I totali della giornata (sommaRighe, quadratura) non cambiano: si possono fare sulle righe vere.
+export function espandiRighe(righe) {
+  return (righe || []).flatMap(r => {
+    const comp = Array.isArray(r.componenti) ? r.componenti.filter(c => c && c.voce_id != null) : [];
+    if (!comp.length) return [r];
+    const totale = totaleRiga(r);
+    const base = sommaComponenti(comp);
+    let dato = 0;
+    return comp.map((c, i) => {
+      const quota = i === comp.length - 1 ? r2(totale - dato)
+        : r2(base > 0 ? (totale * num(c.importo)) / base : totale / comp.length);
+      dato = r2(dato + quota);
+      return { ...r, voce_id: c.voce_id, quantita: r2(num(r.quantita) * (num(c.quantita) || 1)), importo: quota, da_voce_id: r.voce_id, componenti: null };
+    });
+  });
+}
 
 // Voci più usate, per i pulsanti rapidi: conta in quante righe compaiono, non le quantità, se no
 // 300 caffè di un mese oscurano tutto il resto.
