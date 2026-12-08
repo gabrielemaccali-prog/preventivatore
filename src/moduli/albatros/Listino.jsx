@@ -48,7 +48,7 @@ function Listino(props) {
           ))}
         </nav>
       )}
-      {vista === 'configuratore' ? <Configuratore {...props} solo="listino" /> : <ElencoListino {...props} />}
+      {vista === 'configuratore' ? <Configuratore {...props} puoCorreggere solo="listino" /> : <ElencoListino {...props} />}
     </>
   );
 }

@@ -39,7 +39,8 @@ function Cruscotto(props) {
       {vista === 'incassi' && <Incassi {...props} />}
       {vista === 'spese' && <CruscottoSpese {...props} />}
       {vista === 'elenco' && <Spese key="tutte" {...props} modulo="tutte" />}
-      {vista === 'configuratore' && <Configuratore {...props} solo="spesa" />}
+      {/* Come in BFM: chi vede il Configuratore può anche modificarlo. */}
+      {vista === 'configuratore' && <Configuratore {...props} puoCorreggere solo="spesa" />}
     </>
   );
 }

@@ -363,6 +363,11 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
   // Una spesa dalla banca si modifica sulla riga, come nel modulo Spese di BFM: descrizione e
   // categoria (SCONTRINO = scontrino con più categorie), salvate insieme col pulsante Salva.
   const SCONTRINO = 'scontrino';
+  // Come in BFM: chi vede le spese può dare la categoria a una spesa che non ce l'ha (sulla riga,
+  // con la matita); correggere una spesa già completa resta all'amministratore. Quelle dal conto
+  // BFM si completano nel modulo Spese di BFM.
+  const senzaCategoria = (s) => !s.spesa_bfm_id && !spesaMulticategoria(s) && (s.categoria_id == null || !categoriaFoglia(categorie, s.categoria_id));
+  const colonnaAzioni = puoCorreggere || visibili.some(senzaCategoria);
   const apriRigaBanca = (s) => setRigaBanca({ id: s.id, descrizione: s.descrizione, categoria: spesaMulticategoria(s) ? SCONTRINO : String(s.categoria_id ?? '') });
   // Il movimento non era una spesa (un giroconto, un errore stornato): si ignora e la spesa se ne va,
   // come "Non è una spesa" nel modulo di BFM. Si ripristina dalla vista Banca.
@@ -612,7 +617,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
           <div style={{ overflowX: 'auto', marginTop: '12px' }}>
             <table className="albatros-tabella tabella-schede">
               <thead>
-                <tr><th>Data</th><th>Cosa</th>{vista === 'tutte' && <th>Origine</th>}<th>Categoria</th><th>Pagata da</th><th className="num">Importo</th><th>Scritta da</th>{puoCorreggere && <th></th>}</tr>
+                <tr><th>Data</th><th>Cosa</th>{vista === 'tutte' && <th>Origine</th>}<th>Categoria</th><th>Pagata da</th><th className="num">Importo</th><th>Scritta da</th>{colonnaAzioni && <th></th>}</tr>
               </thead>
               <tbody>
                 {visibili.map(s => {
@@ -682,6 +687,19 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
                       {importo(s) !== r2(num(s.importo)) && <div className="albatros-tenue" style={{ fontSize: '0.75rem' }}>su {euro(s.importo)}</div>}
                     </td>
                     <td className="albatros-tenue sk-mezzo" data-etichetta="Scritta da" style={{ whiteSpace: 'nowrap' }}>{utenti[s.creato_da] || '—'}</td>
+                    {colonnaAzioni && !puoCorreggere && (
+                      <td className="sk-azioni" style={{ whiteSpace: 'nowrap', textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                        {inModifica ? (
+                          <>
+                            <button type="button" className="btn-accent-inline" disabled={inCorso} onClick={salvaRigaBanca} style={{ display: 'inline-flex', alignItems: 'center', fontSize: '0.78rem', padding: '3px 8px', marginRight: '4px' }}><Icona nome="salva" size={13} style={{ marginRight: '4px' }} />Salva</button>
+                            <button type="button" className="btn-outline-annulla" disabled={inCorso} onClick={() => setRigaBanca(null)} style={{ display: 'inline-flex', alignItems: 'center', fontSize: '0.78rem', padding: '3px 8px', borderRadius: '4px' }}><Icona nome="annulla" size={13} style={{ marginRight: '4px' }} />Annulla</button>
+                          </>
+                        ) : senzaCategoria(s) && (
+                          <button type="button" className="btn-icon-action" title={rigaBanca ? 'Finisci prima la riga che stai modificando' : 'Scegli la categoria'} disabled={!!rigaBanca}
+                            onClick={() => apriRigaBanca(s)}><Icona nome="modifica" size={14} style={{ marginRight: 0 }} /></button>
+                        )}
+                      </td>
+                    )}
                     {puoCorreggere && (
                       <td className="sk-azioni" style={{ whiteSpace: 'nowrap', textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                         {inModifica ? (
@@ -700,7 +718,7 @@ function Spese({ user, categorie, listino, utenti, puoCorreggere, modulo: modulo
                   </tr>
                   {aperta && (
                     <tr className="albatros-dettaglio-riga">
-                      <td colSpan={(puoCorreggere ? 7 : 6) + (vista === 'tutte' ? 1 : 0)}>
+                      <td colSpan={(colonnaAzioni ? 7 : 6) + (vista === 'tutte' ? 1 : 0)}>
                         {voci.length === 0 && dettagliabile && <p className="albatros-vuoto" style={{ marginTop: 0 }}>Nessuna voce: aggiungi qui sotto cosa c'è nello scontrino.</p>}
                         {vociMostrate.map(v => (voceInModifica?.id === v.id ? (
                           <div key={v.id} className="albatros-form-voce-spesa albatros-voce-in-modifica">
