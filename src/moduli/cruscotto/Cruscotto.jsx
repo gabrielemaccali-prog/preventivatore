@@ -2009,6 +2009,9 @@ function Cruscotto({ user }) {
         const cambiaVista = (v) => { setVistaAnnullati(v); setMotivoAnn(null); };
         const sottoschede = [{ id: 'pren_annullate', label: 'Prenotazioni', icona: 'prenotazioni' }, { id: 'prev_annullati', label: 'Preventivi', icona: 'preventivatore' }].filter(v => vediAnnullati(v.id));
         const massimo = Math.max(1, ...s.motivi.map(m => m.n));
+        // La barra: 160 pixel su desktop, dove la colonna e' fissa. Su telefono la colonna si
+        // allarga con lo schermo, quindi la barra si misura in percentuale di quello che c'e'.
+        const largaBarra = (n) => (schermoStretto ? `${(n / massimo) * 100}%` : `${(n / massimo) * 160}px`);
         const sceltoNome = s.motivi.find(m => m.chiave === motivoAnn)?.nome;
         const cella = { padding: '8px 10px', verticalAlign: 'top' };
         const motivoInCella = (p) => (
@@ -2136,13 +2139,17 @@ function Cruscotto({ user }) {
                   ? <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: 0 }}>Niente di annullato nel periodo.</p>
                   : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', padding: '0 8px 4px' }}>
-                        <div style={{ flex: 1 }}>Categoria</div>
-                        <div style={{ width: '160px' }} />
-                        <div style={{ width: '40px', textAlign: 'right' }}>Quanti</div>
-                        <div style={{ width: '44px', textAlign: 'right' }}>%</div>
-                        <div style={{ width: '100px', textAlign: 'right' }}>{annullatiPren ? 'Ricavo' : 'Valore'}</div>
-                      </div>
+                      {/* Su telefono la riga va a capo e le colonne non sono piu' incolonnate:
+                          una testata che non sta sopra niente ingannerebbe. */}
+                      {!schermoStretto && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', padding: '0 8px 4px' }}>
+                          <div style={{ flex: 1 }}>Categoria</div>
+                          <div style={{ width: '160px' }} />
+                          <div style={{ width: '40px', textAlign: 'right' }}>Quanti</div>
+                          <div style={{ width: '44px', textAlign: 'right' }}>%</div>
+                          <div style={{ width: '100px', textAlign: 'right' }}>{annullatiPren ? 'Ricavo' : 'Valore'}</div>
+                        </div>
+                      )}
                       {s.motivi.map(m => {
                         const attivo = motivoAnn === m.chiave;
                         const fuoriStat = !!m.categoria?.fuoriStatistiche;
@@ -2151,8 +2158,8 @@ function Cruscotto({ user }) {
                         const totaleMotivi = s.motivi.filter(x => !x.categoria?.fuoriStatistiche).reduce((t, x) => t + x.n, 0);
                         return (
                           <div key={m.chiave || '_'} onClick={() => setMotivoAnn(attivo ? null : m.chiave)}
-                            style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.85rem', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', background: attivo ? '#f1f5f9' : 'transparent', outline: attivo ? '1px solid #cbd5e1' : 'none', ...(fuoriStat ? { borderTop: '1px dashed #cbd5e1', marginTop: '6px', paddingTop: '10px', color: '#64748b' } : {}) }}>
-                            <div style={{ flex: 1, minWidth: 0 }}>
+                            style={{ display: 'flex', alignItems: 'center', flexWrap: schermoStretto ? 'wrap' : 'nowrap', gap: schermoStretto ? '3px 10px' : '10px', fontSize: '0.85rem', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', background: attivo ? '#f1f5f9' : 'transparent', outline: attivo ? '1px solid #cbd5e1' : 'none', ...(fuoriStat ? { borderTop: '1px dashed #cbd5e1', marginTop: '6px', paddingTop: '10px', color: '#64748b' } : {}) }}>
+                            <div style={{ flex: schermoStretto ? '1 1 100%' : 1, minWidth: 0 }}>
                               <div style={{ color: m.chiave ? '#0f172a' : '#a16207', fontWeight: 600 }}>
                                 {m.nome}
                                 {m.categoria?.fuoriStatistiche && <span style={{ marginLeft: '6px', fontSize: '0.7rem', fontWeight: 'normal', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '4px', padding: '0 5px' }}>fuori statistiche</span>}
@@ -2160,17 +2167,17 @@ function Cruscotto({ user }) {
                               </div>
                               <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>{m.descrizione}</div>
                             </div>
-                            <div style={{ width: '160px', display: 'flex' }}>
+                            <div style={{ ...(schermoStretto ? { flex: '1 1 60px', minWidth: 0 } : { width: '160px' }), display: 'flex' }}>
                               {fuoriStat
-                                ? <div style={{ width: `${(m.n / massimo) * 160}px`, height: '10px', borderRadius: '5px', boxSizing: 'border-box', border: `1px solid ${COLORE_SFUMATE}`, background: TRATTEGGIO_FUORI_STATISTICHE }} />
+                                ? <div style={{ width: largaBarra(m.n), height: '10px', borderRadius: '5px', boxSizing: 'border-box', border: `1px solid ${COLORE_SFUMATE}`, background: TRATTEGGIO_FUORI_STATISTICHE }} />
                                 : (<>
-                                  <div style={{ width: `${(nAnn / massimo) * 160}px`, height: '10px', background: COLORE_SFUMATE, borderRadius: nAnn === m.n ? '5px' : '5px 0 0 5px' }} />
-                                  <div style={{ width: `${((m.n - nAnn) / massimo) * 160}px`, height: '10px', background: COLORE_ANNULLATE_INCASSO, borderRadius: nAnn === 0 ? '5px' : '0 5px 5px 0' }} />
+                                  <div style={{ width: largaBarra(nAnn), height: '10px', background: COLORE_SFUMATE, borderRadius: nAnn === m.n ? '5px' : '5px 0 0 5px' }} />
+                                  <div style={{ width: largaBarra(m.n - nAnn), height: '10px', background: COLORE_ANNULLATE_INCASSO, borderRadius: nAnn === 0 ? '5px' : '0 5px 5px 0' }} />
                                 </>)}
                             </div>
-                            <strong style={{ width: '40px', textAlign: 'right' }}>{m.n}</strong>
-                            <span style={{ width: '44px', textAlign: 'right', color: '#64748b' }}>{fuoriStat ? '—' : percentuale((m.n / totaleMotivi) * 100)}</span>
-                            <span style={{ width: '100px', textAlign: 'right' }}>{formattaEuro(m.valore)}</span>
+                            <strong style={{ width: schermoStretto ? 'auto' : '40px', textAlign: 'right', whiteSpace: 'nowrap' }}>{m.n}</strong>
+                            <span style={{ width: schermoStretto ? 'auto' : '44px', textAlign: 'right', color: '#64748b', whiteSpace: 'nowrap' }}>{fuoriStat ? '—' : percentuale((m.n / totaleMotivi) * 100)}</span>
+                            <span style={{ width: schermoStretto ? 'auto' : '100px', textAlign: 'right', whiteSpace: 'nowrap' }}>{formattaEuro(m.valore)}</span>
                           </div>
                         );
                       })}
