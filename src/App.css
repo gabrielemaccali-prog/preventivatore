@@ -1109,6 +1109,16 @@ input {
   border: 1px solid #cbd5e1 !important;
 }
 
+/* La stessa correzione per le aree di testo, che prima restavano fuori. Senza un colore
+   scritto da noi il browser mette il suo, e dove il campo ha un fondo chiaro deciso qui --
+   le note interne del preventivo, su #f8fafc -- il testo poteva finire chiaro su chiaro.
+   Si forza solo il colore, non lo sfondo: quel grigino e' voluto, dice che la nota resta
+   dentro e non va sul PDF. */
+textarea {
+  color: #1e293b !important;
+  -webkit-text-fill-color: #1e293b !important;
+}
+
 /* Assicuriamoci che anche quando sono disabilitati o in lettura si vedano */
 input:disabled {
   background-color: #f8fafc !important;
