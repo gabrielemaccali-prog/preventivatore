@@ -129,7 +129,7 @@ function FestaOverlay({ festa, righeFesta, listino, frequenti, categorie, inCors
           const v = voci.get(l.voce_id);
           const quantita = leggiImporto(l.quantita) || 0;
           return (
-            <div key={l.rigaId ?? `n${i}`} className="albatros-riga" style={{ opacity: quantita > 0 ? 1 : 0.5 }}>
+            <div key={l.rigaId ?? `n${i}`} className="albatros-riga albatros-festa-linea" style={{ opacity: quantita > 0 ? 1 : 0.5 }}>
               <div className="albatros-riga-testo">
                 <strong className="albatros-con-icona"><IconaCategoria categoria={categorie.find(c => c.id === v?.categoria_id)} size={12} />{v?.nome || '?'}</strong>
                 {quantita === 0 && <div className="albatros-tenue" style={{ fontSize: '0.74rem' }}>si toglie salvando</div>}

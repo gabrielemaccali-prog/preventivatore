@@ -1259,6 +1259,13 @@ input.valore-proposto {
 .albatros-festa-azioni { display: inline-flex; align-items: center; gap: 4px; }
 .albatros-festa .albatros-riga { border-bottom-color: #f5d0fe; }
 .albatros-festa .albatros-riga:last-child { border-bottom: 0; }
+/* Nello scontrino multi, su schermo stretto il nome della voce sta su una riga sua e quantità,
+   prezzo e totale vanno sotto: accanto ai comandi resterebbe una lettera per riga. */
+@media (max-width: 600px) {
+  .albatros-festa-linea { flex-wrap: wrap; row-gap: 6px; }
+  .albatros-festa-linea > .albatros-riga-testo { flex: 1 1 100%; }
+  .albatros-festa-linea > .albatros-riga-importo { margin-left: auto; }
+}
 .albatros-sposta-festa { margin-top: 3px; max-width: 100%; height: 26px; font-size: 0.74rem; color: #64748b; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; }
 .albatros-chip .albatros-icona-categoria { margin-right: 5px; }
 .albatros-scelta-icona { padding: 3px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; cursor: pointer; line-height: 0; }
