@@ -21,15 +21,15 @@ const importoCsv = (testo) => {
   return Number.isFinite(n) ? r2(n) : 0;
 };
 const pulito = (testo) => String(testo ?? '').trim().replace(/^'+|'+$/g, '').trim();
-const giornoPrima = (iso) => { const [a, m, g] = iso.split('-').map(Number); const d = new Date(a, m - 1, g - 1, 12); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 // La giornata a cui va un invio. Un giorno di inattività (il registratore non ha lavorato, o si è
-// chiuso da solo a fine giornata) è quello del periodo di inattività, anche se trasmesso dopo. Una
-// chiusura fatta prima delle 5 di mattina è ancora della giornata prima, come giornataDiLavoro.
+// chiuso da solo a fine giornata) è quello del periodo di inattività, anche se trasmesso dopo.
+// Altrimenti è la data della rilevazione, che è la competenza fiscale: a mezzanotte il registratore
+// chiude da solo, e quello che si batte dopo è del giorno nuovo (anche se nell'app resta nella
+// giornata dell'evento: quelle serate qui hanno una differenza, compensata il giorno dopo).
 export function giornataCorrispettivo({ rilevato_il, inattivo_da }) {
   if (inattivo_da) return inattivo_da.slice(0, 10);
-  const giorno = rilevato_il.slice(0, 10);
-  return Number(rilevato_il.slice(11, 13)) < 5 ? giornoPrima(giorno) : giorno;
+  return rilevato_il.slice(0, 10);
 }
 
 // Il CSV "dati rilevati" dei corrispettivi: righe separate da ';', l'Id e la matricola fra apici.
@@ -64,7 +64,9 @@ export function leggiCorrispettivi(testo) {
   return { invii, prove };
 }
 
-// Il transactions report di SumUp (CSV, ';', UTF-8, ore italiane): una riga per transazione. Contano
+// Il transactions report di SumUp (CSV, ';', UTF-8, ore italiane): una riga per transazione. Ogni
+// pagamento va alla data esatta del suo timestamp, anche dopo mezzanotte: il registratore a mezzanotte
+// obbliga a cambiare giorno, e SumUp si confronta con quello. Contano
 // i pagamenti in entrata completati; il resto (rimborsi, fallite, annullate) si conta e si lascia fuori.
 // Lancia un errore se il file non è quello giusto.
 export function leggiSumup(testo) {
@@ -84,7 +86,7 @@ export function leggiSumup(testo) {
     const t = { riferimento: c[cRif].trim(), eseguito_il: eseguito.length === 16 ? `${eseguito}:00` : eseguito.slice(0, 19),
       importo: r2(Number(c[cImporto])), commissione: r2(Number(c[col('importo commissione')]) || 0),
       circuito: c[col('circuito carta')]?.trim() || null, descrizione: c[col('descrizione')]?.trim() || null, id_versamento: c[col('id versamento')]?.trim() || null };
-    transazioni.push({ ...t, data: giornataCorrispettivo({ rilevato_il: t.eseguito_il }) });
+    transazioni.push({ ...t, data: t.eseguito_il.slice(0, 10) });
   });
   return { transazioni, escluse };
 }

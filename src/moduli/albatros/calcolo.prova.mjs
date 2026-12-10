@@ -450,7 +450,7 @@ verifica('corrispettivi: le prove a zero restano fuori', 1, letti.prove);
 verifica('corrispettivi: id senza apici', '1', letti.invii[0].id_invio);
 verifica('corrispettivi: importo dal formato con zeri', 117.54, letti.invii[0].ammontare);
 verifica('corrispettivi: inattività va al giorno inattivo', '2026-11-22', letti.invii[1].data);
-verifica('corrispettivi: chiusura dopo mezzanotte va al giorno prima', '2026-10-08', letti.invii[2].data);
+verifica('corrispettivi: chiusura dopo mezzanotte va alla data di rilevazione', '2026-10-09', letti.invii[2].data);
 verifica('corrispettivi: chiusura automatica a fine giornata', '2026-10-08', giornataCorrispettivo({ rilevato_il: '2026-10-08T23:59:59', inattivo_da: '2026-10-08T00:00:00' }));
 let csvSbagliato = null; try { leggiCorrispettivi('a;b;c'); } catch (e) { csvSbagliato = 'errore'; }
 verifica('corrispettivi: un altro file si rifiuta', 'errore', csvSbagliato);
@@ -468,9 +468,10 @@ const confronto = confrontoCorrispettivi({
 });
 const esitoDi = (d) => confronto.find(g => g.data === d);
 verifica('confronto: tutto torna', 'ok', esitoDi('2026-12-01').esito);
-verifica('confronto: due invii nella stessa giornata si sommano', 174, esitoDi('2026-10-08').corrispettivo);
+verifica('confronto: la chiusura forzata di mezzanotte resta sul giorno', 129.8, esitoDi('2026-10-08').corrispettivo);
+verifica('confronto: il battuto dopo mezzanotte è del giorno nuovo', 44.2, esitoDi('2026-10-09').corrispettivo);
 verifica('confronto: incassato diverso dal registratore', 'differenza', esitoDi('2026-10-08').esito);
-verifica('confronto: differenza sull incassato', -54, esitoDi('2026-10-08').diffIncassato);
+verifica('confronto: differenza sull incassato', -9.8, esitoDi('2026-10-08').diffIncassato);
 verifica('confronto: registratore inattivo, centro chiuso da segnare', 'da-segnare', esitoDi('2026-11-22').esito);
 verifica('confronto: incasso senza corrispettivo', 'manca-rt', esitoDi('2026-11-30').esito);
 verifica('confronto: fuori dai CSV caricati', 'non-caricato', esitoDi('2026-12-05').esito);
@@ -485,13 +486,13 @@ const sumupCsv = 'Conto;Timestamp;Direzione;Riferimento;Tipo transazione;Stato;C
   + ';2026-12-01 22:00:00;CREDIT;T3;Pagamento;Fallita;VISA;;;POS;;;x;EUR;9.00;0;\n';
 const su = leggiSumup(sumupCsv);
 verifica('sumup: le non completate restano fuori', 1, su.escluse);
-verifica('sumup: dopo mezzanotte va alla giornata prima', '2026-12-01', su.transazioni[1].data);
+verifica('sumup: dopo mezzanotte va alla data del timestamp', '2026-12-02', su.transazioni[1].data);
 verifica('sumup: commissione', 1.95, su.transazioni[0].commissione);
 const conSumup = (pos) => confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [{ id: 1, data: '2026-12-01', chiusa_il: 'x', pos, contanti: 143.4 - pos }],
-  righe: [{ chiusura_id: 1, quantita: 1, prezzo: 143.4 }], acconti: [], sumup: su.transazioni, coperturaSumup: { dal: '2026-12-01', al: '2026-12-01' } })[0];
-verifica('sumup: POS uguale, torna', 'ok', conSumup(105).esito);
+  righe: [{ chiusura_id: 1, quantita: 1, prezzo: 143.4 }], acconti: [], sumup: su.transazioni, coperturaSumup: { dal: '2026-12-01', al: '2026-12-02' } }).find(g => g.data === '2026-12-01');
+verifica('sumup: POS uguale, torna', 'ok', conSumup(100).esito);
 verifica('sumup: POS diverso da SumUp, non torna', 'differenza', conSumup(90).esito);
-verifica('sumup: differenza del POS', -15, conSumup(90).diffPos);
+verifica('sumup: differenza del POS', -10, conSumup(90).diffPos);
 let sumupSbagliato = null; try { leggiSumup('a;b'); } catch (e) { sumupSbagliato = 'errore'; }
 verifica('sumup: un altro file si rifiuta', 'errore', sumupSbagliato);
 
