@@ -7,7 +7,7 @@ import {
   STATO_PREN, COSTO_ANNULLAMENTO, ETICHETTA_COSTO_ANNULLAMENTO,
   costiAnnullamentoDi, generaCompenso, STATO_PREVENTIVO, statoPreventivoDi, GIORNI_VALIDITA_PREVENTIVO,
   categoriaAnnullamentoDi, etichettaCategoriaAnnullamento, ETICHETTA_NON_CLASSIFICATO, giocata, trasformataInVoucher,
-  annullataConPenale, incassoTrattenutoDi, sfumata, etichettaStatoPrenDi, classeBadgeStatoDi, OPZIONI_STATO_PREN, corrispondeStatoPren,
+  annullataConPenale, incassoTrattenutoDi, sfumata, emessoNelGestionale, ETICHETTA_INIZIO_GESTIONALE, etichettaStatoPrenDi, classeBadgeStatoDi, OPZIONI_STATO_PREN, corrispondeStatoPren,
 } from '../../lib/costanti'
 import Icona from '../../components/Icona'
 import { useOrdinamentoTabella } from '../../lib/ordinamentoTabella'
@@ -15,6 +15,7 @@ import { preventiviPerOperatore, lordizza, righeConsuntivo, trasfertePerData, gi
 import { risolutoreSedi, arrotonda2, suoCampoDi, idBar, barSeparato } from '../../lib/fornitori'
 import { sommaImporti, statoFatturazione, daFatturarePrenotazione } from '../../lib/fatturazione'
 import FiltroPeriodo from '../albatros/FiltroPeriodo'
+import AnalisiPreventivi from './AnalisiPreventivi'
 import Paginazione, { usePaginazione } from '../../components/Paginazione'
 import { periodoIniziale, intervalloPeriodo } from '../albatros/calcolo'
 import {
@@ -1046,6 +1047,9 @@ function Cruscotto({ user }) {
   // Le offerte "con opzioni" propongono al cliente piu' soluzioni fra cui scegliere: una sola
   // diventera' una partita, quindi contarle tutte gonfia il valore offerto e abbassa la conversione.
   const [senzaOpzioni, setSenzaOpzioni] = useState(false);
+  // I preventivi di prima del gestionale (vedi INIZIO_GESTIONALE) restano fuori, finche' non si toglie
+  // la spunta. Vale sulla data di emissione anche quando il periodo si sceglie sulla data dell'evento.
+  const [soloGestionale, setSoloGestionale] = useState(true);
 
   // Il periodo, sulla data scelta sopra; si parte dall'anno in corso.
   const [periodoPrevC, setPeriodoPrevC] = useState(periodoAnnoCorrente);
@@ -1065,6 +1069,7 @@ function Cruscotto({ user }) {
     const settimana = settimanaPrevSel ? { da: settimanaPrevSel[0], a: settimanaPrevSel[1] } : null;
     const nelPeriodo = preventivi.filter(p => {
       if (senzaOpzioni && p.mostraComeOpzioni) return false;
+      if (soloGestionale && !emessoNelGestionale(p)) return false;
       if (esitoDi(p) === null) return false;
       const data = dataPrevDi(p);
       if (!data) return false;
@@ -1148,7 +1153,7 @@ function Cruscotto({ user }) {
       scadutiSenzaRisposta,
       annullati: annullati.length,
     };
-  }, [preventivi, annoPrevSel, mesePrevSel, periodoPrevC, senzaOpzioni, dataPrevDi, rigaListino, nomeSedeDiId]);
+  }, [preventivi, annoPrevSel, mesePrevSel, periodoPrevC, senzaOpzioni, soloGestionale, dataPrevDi, rigaListino, nomeSedeDiId]);
 
   const percentuale = (v) => (v == null ? '—' : `${v.toFixed(0)}%`);
 
@@ -1170,7 +1175,7 @@ function Cruscotto({ user }) {
   // La data che conta e' quella della partita per le prenotazioni, quella di emissione per i
   // preventivi: il giorno dell'annullamento non e' scritto da nessuna parte.
   const vediAnnullati = (v) => puoVedere(user, 'costiricavi', 'annullati', v);
-  const [vistaAnnullati, setVistaAnnullati] = useState(() => ['pren_annullate', 'prev_annullati'].find(vediAnnullati) || 'pren_annullate');
+  const [vistaAnnullati, setVistaAnnullati] = useState(() => ['pren_annullate', 'prev_annullati', 'prev_analisi'].find(vediAnnullati) || 'pren_annullate');
   const annullatiPren = vistaAnnullati === 'pren_annullate';
   // Gli annullamenti sono pochi: si parte da tutti gli anni, che e' dove i motivi si ripetono.
   const [periodoAnn, setPeriodoAnn] = useState(() => ({ ...periodoIniziale(), tipo: 'tutto' }));
@@ -1185,6 +1190,8 @@ function Cruscotto({ user }) {
   // davvero. E' lo stesso filtro della scheda Preventivi, ma con la sua spunta: due schede che si
   // cambiano i filtri a vicenda, senza dirlo, sono peggio di due spunte da mettere.
   const [senzaOpzioniAnn, setSenzaOpzioniAnn] = useState(false);
+  // Come nella scheda Preventivi, con la sua spunta: fuori i preventivi di prima del gestionale.
+  const [soloGestionaleAnn, setSoloGestionaleAnn] = useState(true);
 
   const dataAnnullatoDi = useCallback((p) => String((annullatiPren ? p.data : p.dataEmissione) || '').slice(0, 10), [annullatiPren]);
   // L'elenco degli sfumati si legge a pagine da 50; cambiando i filtri si riparte dalla prima.
@@ -1196,6 +1203,7 @@ function Cruscotto({ user }) {
       if (meseAnnSel && parseInt(data.slice(5, 7), 10) !== parseInt(meseAnnSel, 10)) return false;
       if (fuoriSettimana(settimanaAnn, data)) return false;
       if (!annullatiPren && senzaOpzioniAnn && p.mostraComeOpzioni) return false;
+      if (!annullatiPren && soloGestionaleAnn && !emessoNelGestionale(p)) return false;
       // Senza distanza non si sa da che parte della soglia stia, quindi resta fuori dai vicini.
       if (!annullatiPren && soloVicini) {
         const km = kmDi(p);
@@ -1232,10 +1240,11 @@ function Cruscotto({ user }) {
       : (() => {
         const stato = (...stati) => valide.filter(p => stati.includes(statoPreventivoDi(p)));
         const scaduti = stato(STATO_PREVENTIVO.AZIONE_RICHIESTA).length;
+        const inRecall = stato(STATO_PREVENTIVO.RECALL).length;
         const altraFormula = stato(STATO_PREVENTIVO.ANNULLATO).filter(annullatoMaNonPerso).length;
         return [
           { id: 'confermati', etichetta: 'Confermati', colore: '#16a34a', ...voce(stato(STATO_PREVENTIVO.CONFERMATO, STATO_PREVENTIVO.PRENOTATO)), sotto: 'accettati dal cliente o già prenotati' },
-          { id: 'forse', etichetta: 'Forse', colore: '#f59e0b', ...voce(stato(STATO_PREVENTIVO.REGISTRATO, STATO_PREVENTIVO.AZIONE_RICHIESTA)), sotto: scaduti > 0 ? `di cui ${scaduti} in Azione richiesta` : 'ancora nella validità dell\'offerta' },
+          { id: 'forse', etichetta: 'Forse', colore: '#f59e0b', ...voce(stato(STATO_PREVENTIVO.REGISTRATO, STATO_PREVENTIVO.AZIONE_RICHIESTA, STATO_PREVENTIVO.RECALL)), sotto: (scaduti > 0 || inRecall > 0) ? `di cui ${[scaduti > 0 && `${scaduti} in Azione richiesta`, inRecall > 0 && `${inRecall} in recall`].filter(Boolean).join(', ')}` : 'ancora nella validità dell\'offerta' },
           { id: 'sfumati', etichetta: 'Sfumati', colore: COLORE_SFUMATE, ...voce(stato(STATO_PREVENTIVO.ANNULLATO)), sotto: altraFormula > 0 ? `di cui ${altraFormula} passati a un'altra nostra formula` : 'chiusi senza diventare niente' },
         ];
       })();
@@ -1279,8 +1288,8 @@ function Cruscotto({ user }) {
       // li annulla gliela da'. Si contano per dire quanti potrebbero ancora arrivare in questa lista.
       azioneRichiesta: nelPeriodo.filter(p => statoPreventivoDi(p) === STATO_PREVENTIVO.AZIONE_RICHIESTA).length,
     };
-  }, [annullatiPren, tutteLePrenotazioni, preventivi, dataAnnullatoDi, annoAnn, meseAnnSel, periodoAnn, statoAnn, motivoAnn, soloVicini, senzaOpzioniAnn, valoriVoucher]);
-  const pagineAnnullati = usePaginazione(statAnnullati.righe.length, [annullatiPren, periodoAnn, statoAnn, motivoAnn, soloVicini]);
+  }, [annullatiPren, tutteLePrenotazioni, preventivi, dataAnnullatoDi, annoAnn, meseAnnSel, periodoAnn, statoAnn, motivoAnn, soloVicini, senzaOpzioniAnn, soloGestionaleAnn, valoriVoucher]);
+  const pagineAnnullati = usePaginazione(statAnnullati.righe.length, [annullatiPren, periodoAnn, statoAnn, motivoAnn, soloVicini, soloGestionaleAnn]);
 
   // Che fine ha fatto una partita annullata, in due parole. Lo stato da solo direbbe "ANNULLATA"
   // su tutte e tre le storie, che e' il motivo per cui questa scheda le teneva mescolate.
@@ -2086,6 +2095,12 @@ function Cruscotto({ user }) {
                   Rimuovi preventivi con opzioni
                 </label>
               </div>
+              <div className="filtro-group" style={{ flex: '0 1 auto', justifyContent: 'flex-end' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title={`Toglie i preventivi emessi prima del ${ETICHETTA_INIZIO_GESTIONALE}, quando l'app non era ancora il gestionale: sono stati chiusi tutti a posteriori, senza essere seguiti`}>
+                  <input type="checkbox" checked={soloGestionale} onChange={(e) => setSoloGestionale(e.target.checked)} />
+                  Solo emessi dal {ETICHETTA_INIZIO_GESTIONALE}
+                </label>
+              </div>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '20px' }}>
@@ -2199,7 +2214,7 @@ function Cruscotto({ user }) {
           </div>
         );
         const cambiaVista = (v) => { setVistaAnnullati(v); setMotivoAnn(null); };
-        const sottoschede = [{ id: 'pren_annullate', label: 'Prenotazioni', icona: 'prenotazioni' }, { id: 'prev_annullati', label: 'Preventivi', icona: 'preventivatore' }].filter(v => vediAnnullati(v.id));
+        const sottoschede = [{ id: 'pren_annullate', label: 'Prenotazioni', icona: 'prenotazioni' }, { id: 'prev_annullati', label: 'Preventivi', icona: 'preventivatore' }, { id: 'prev_analisi', label: 'Dove vinciamo', icona: 'analisi' }].filter(v => vediAnnullati(v.id));
         const massimo = Math.max(1, ...s.motivi.map(m => m.n));
         // La barra: 160 pixel su desktop, dove la colonna e' fissa. Su telefono la colonna si
         // allarga con lo schermo, quindi la barra si misura in percentuale di quello che c'e'.
@@ -2222,7 +2237,17 @@ function Cruscotto({ user }) {
                 <button key={v.id} className={`nav-btn ${vistaAnnullati === v.id ? 'active' : ''}`} onClick={() => cambiaVista(v.id)}><Icona nome={v.icona} />{v.label}</button>
               ))}
             </nav>
-            {sottoschede.length === 0 ? <p className="descrizione-pagina">Nessuna sottoscheda abilitata per il tuo ruolo.</p> : (<>
+            {sottoschede.length === 0 ? <p className="descrizione-pagina">Nessuna sottoscheda abilitata per il tuo ruolo.</p> : vistaAnnullati === 'prev_analisi' ? (
+              // Stessi filtri della vista Preventivi (periodo, vicini, opzioni): passando da una
+              // all'altra si guarda lo stesso insieme da due lati, il perche' si perde e dove si vince.
+              <AnalisiPreventivi
+                preventivi={preventivi} esitoDi={esitoDi} kmDi={kmDi} sogliaKm={SOGLIA_VICINI_KM} schermoStretto={schermoStretto}
+                periodo={periodoAnn} onPeriodo={setPeriodoAnn}
+                soloVicini={soloVicini} onSoloVicini={setSoloVicini}
+                senzaOpzioni={senzaOpzioniAnn} onSenzaOpzioni={setSenzaOpzioniAnn}
+                soloGestionale={soloGestionaleAnn} onSoloGestionale={setSoloGestionaleAnn}
+              />
+            ) : (<>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <h2 style={{ margin: 0 }}>
                   {annullatiPren
@@ -2267,6 +2292,14 @@ function Cruscotto({ user }) {
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title="Le offerte con più soluzioni alternative: sfumano tutte insieme, e contarle una per una gonfia il perso">
                       <input type="checkbox" checked={senzaOpzioniAnn} onChange={(e) => { setSenzaOpzioniAnn(e.target.checked); setMotivoAnn(null); }} />
                       Rimuovi preventivi con opzioni
+                    </label>
+                  </div>
+                )}
+                {!annullatiPren && (
+                  <div className="filtro-group" style={{ flex: '0 1 auto' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title={`Toglie i preventivi emessi prima del ${ETICHETTA_INIZIO_GESTIONALE}, quando l'app non era ancora il gestionale: sono stati chiusi tutti a posteriori, senza essere seguiti`}>
+                      <input type="checkbox" checked={soloGestionaleAnn} onChange={(e) => { setSoloGestionaleAnn(e.target.checked); setMotivoAnn(null); }} />
+                      Solo emessi dal {ETICHETTA_INIZIO_GESTIONALE}
                     </label>
                   </div>
                 )}

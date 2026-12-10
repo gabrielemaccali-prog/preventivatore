@@ -192,6 +192,7 @@ export const SCHEDE_REGISTRY = {
         sottoschede: [
           { id: 'pren_annullate', label: 'Prenotazioni' },
           { id: 'prev_annullati', label: 'Preventivi' },
+          { id: 'prev_analisi', label: 'Dove vinciamo' },
         ],
       },
     ],
