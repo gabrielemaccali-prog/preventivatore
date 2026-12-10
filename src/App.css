@@ -969,6 +969,8 @@ td { padding: 8px 12px; vertical-align: middle; }
 /* Sfumato: non e' successo niente, non c'e' niente da fare. Grigio, non rosso -- il rosso resta
    alle partite annullate davvero, che hanno dei soldi da seguire. */
 .badge-stato.annullato { background-color: #e2e8f0; color: #475569; }
+/* Recall: rimandato, da richiamare a una data. Ne' giallo come chi aspetta, ne' grigio come chi e' sfumato */
+.badge-stato.recall { background-color: #e0e7ff; color: #3730a3; }
 
 /* Stati prenotazioni */
 .badge-stato.forse { background-color: #fed7aa; color: #9a3412; }

@@ -170,6 +170,9 @@ export const STATO_PREVENTIVO = Object.freeze({
   CONFERMATO: 'Confermato',
   PRENOTATO: 'Prenotato',
   ANNULLATO: 'Annullato',
+  // Rimandato, non perso: il cliente va richiamato a una data (colonna "dataRecall"). Non scade
+  // come un registrato e non conta fra gli sfumati.
+  RECALL: 'Recall',
   AZIONE_RICHIESTA: 'Azione richiesta',
 });
 export const ETICHETTA_STATO_PREVENTIVO = Object.freeze({
@@ -179,22 +182,41 @@ export const ETICHETTA_STATO_PREVENTIVO = Object.freeze({
   // Il valore salvato resta "Annullato" (e' scritto su migliaia di righe), ma un preventivo non si
   // annulla: non c'era niente da annullare, era una proposta. O si vince o sfuma.
   [STATO_PREVENTIVO.ANNULLATO]: 'Sfumato',
+  [STATO_PREVENTIVO.RECALL]: 'Recall',
   [STATO_PREVENTIVO.AZIONE_RICHIESTA]: 'Azione richiesta',
 });
 export const etichettaStatoPreventivo = etichettaDa(ETICHETTA_STATO_PREVENTIVO);
 
 // Lo stato vero di un preventivo, che non è sempre quello salvato: passata la validità dell'offerta,
 // un preventivo ancora registrato diventa "Azione richiesta" -- il cliente va sentito, o il preventivo
-// annullato. Confermato, Prenotato e Annullato non scadono: sono decisioni prese.
+// annullato. Confermato, Prenotato, Annullato e Recall non scadono: sono decisioni prese.
 // Sta qui perché la leggono il preventivatore e le statistiche del cruscotto, e devono dire la stessa cosa.
 export const statoPreventivoDi = (p) => {
   if (p?.stato === STATO_PREVENTIVO.PRENOTATO) return STATO_PREVENTIVO.PRENOTATO;
   if (p?.stato === STATO_PREVENTIVO.CONFERMATO) return STATO_PREVENTIVO.CONFERMATO;
   if (p?.stato === STATO_PREVENTIVO.ANNULLATO) return STATO_PREVENTIVO.ANNULLATO;
+  if (p?.stato === STATO_PREVENTIVO.RECALL) return STATO_PREVENTIVO.RECALL;
   if (!p?.dataEmissione) return p?.stato || STATO_PREVENTIVO.REGISTRATO;
   const scadenza = new Date(p.dataEmissione).getTime() + GIORNI_VALIDITA_PREVENTIVO * 24 * 60 * 60 * 1000;
   return Date.now() > scadenza ? STATO_PREVENTIVO.AZIONE_RICHIESTA : STATO_PREVENTIVO.REGISTRATO;
 };
+
+// Un recall e' da fare quando la sua data e' arrivata, o quando una data non c'e': prima si aspetta.
+// `oggi` e' una data ISO (AAAA-MM-GG) nel fuso locale.
+export const oggiLocaleISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+export const recallDaFare = (p, oggi = oggiLocaleISO()) => !p?.dataRecall || String(p.dataRecall).slice(0, 10) <= oggi;
+
+// Dal 1/9/2026 l'app e' il gestionale: i preventivi si seguono, si richiamano, e chiudendoli si
+// scrive il perche'. Prima era solo lo strumento con cui farli, e quelli di allora sono stati chiusi
+// tutti insieme a posteriori ("data passata, nessun riscontro"): nelle statistiche direbbero quanti
+// preventivi non abbiamo seguito, non quanti ne vinciamo. Le schede li tolgono con una spunta, attiva
+// di partenza, e non li cancellano: togliendola si rivedono.
+export const INIZIO_GESTIONALE = '2026-09-01';
+export const ETICHETTA_INIZIO_GESTIONALE = INIZIO_GESTIONALE.split('-').reverse().join('/');
+export const emessoNelGestionale = (p) => String(p?.dataEmissione || '').slice(0, 10) >= INIZIO_GESTIONALE;
 
 // --- PROVINCE ITALIANE ---
 // Le province si scrivono sempre con la sigla (è il formato che vuole la fattura elettronica e che

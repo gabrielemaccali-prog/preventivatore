@@ -2,10 +2,11 @@ import { useState, useEffect, Fragment } from 'react'
 import html2pdf from 'html2pdf.js';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabaseClient';
-import { COSTO_AL_KM, GIORNI_VALIDITA_PREVENTIVO, STATO_PREVENTIVO, statoPreventivoDi, etichettaStatoPreventivo, classeBadgeStato, categoriaAnnullamentoDi, etichettaCategoriaAnnullamento } from '../../lib/costanti';
+import { COSTO_AL_KM, GIORNI_VALIDITA_PREVENTIVO, STATO_PREVENTIVO, statoPreventivoDi, etichettaStatoPreventivo, classeBadgeStato, categoriaAnnullamentoDi, etichettaCategoriaAnnullamento, recallDaFare, oggiLocaleISO } from '../../lib/costanti';
 import { puoVedere } from '../../lib/permessi';
 import Icona from '../../components/Icona';
 import DialogoAnnullamento from '../../components/DialogoAnnullamento';
+import DialogoRecall from '../../components/DialogoRecall';
 import SuggerimentoEmail from '../../components/SuggerimentoEmail';
 import FiltroPeriodo from '../albatros/FiltroPeriodo';
 import Paginazione, { usePaginazione } from '../../components/Paginazione';
@@ -31,6 +32,7 @@ const COLORE_STATO_PREVENTIVO = {
   [STATO_PREVENTIVO.AZIONE_RICHIESTA]: '#ea580c',
   [STATO_PREVENTIVO.REGISTRATO]: '#f59e0b',
   [STATO_PREVENTIVO.ANNULLATO]: '#dc2626',
+  [STATO_PREVENTIVO.RECALL]: '#6366f1',
 };
 
 // Stato effettivo di un preventivo. A database esistono "Registrato", "Confermato", "Prenotato" e
@@ -229,6 +231,7 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
   const [filtroSoloBFM, setFiltroSoloBFM] = useState(false); // solo preventivi con almeno un gioco da una sede BFM
   const [rigaEspansaId, setRigaEspansaId] = useState(null); // id preventivo con riga dettaglio espansa (Storico)
   const [daAnnullare, setDaAnnullare] = useState(null); // il preventivo di cui si sta chiedendo il perche' dell'annullamento
+  const [daRichiamare, setDaRichiamare] = useState(null); // il preventivo di cui si sta scegliendo la data di recall
 
   // --- 🔄 CARICAMENTO DATI DA SUPABASE AL LOGIN ---
   useEffect(() => {
@@ -282,7 +285,8 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
         giocoOfferta: p.giocoOfferta,
         noteInterne: p.noteInterne,
         categoriaAnnullamento: p.categoriaAnnullamento,
-        motivoAnnullamento: p.motivoAnnullamento
+        motivoAnnullamento: p.motivoAnnullamento,
+        dataRecall: p.dataRecall
       }));
       setPreventiviSalvati(prevFormattati);
     }
@@ -553,9 +557,9 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
     ripristinaSnapshot(snap);
     setStatoOriginale(snap);
     setDataEmissionePreventivo(p.dataEmissione || null);
-    // "Azione richiesta" è derivato e non va risalvato; "Confermato", "Prenotato" e "Annullato" invece
-    // vanno conservati, altrimenti salvando (anche solo una nota interna) lo si riporterebbe indietro.
-    setStatoDocumento([STATO_PREVENTIVO.CONFERMATO, STATO_PREVENTIVO.PRENOTATO, STATO_PREVENTIVO.ANNULLATO].includes(p.stato) ? p.stato : STATO_PREVENTIVO.REGISTRATO);
+    // "Azione richiesta" è derivato e non va risalvato; "Confermato", "Prenotato", "Annullato" e "Recall"
+    // invece vanno conservati, altrimenti salvando (anche solo una nota interna) lo si riporterebbe indietro.
+    setStatoDocumento([STATO_PREVENTIVO.CONFERMATO, STATO_PREVENTIVO.PRENOTATO, STATO_PREVENTIVO.ANNULLATO, STATO_PREVENTIVO.RECALL].includes(p.stato) ? p.stato : STATO_PREVENTIVO.REGISTRATO);
     setIdPreventivo({ codice, dettagliLogistici: (typeof p.id === 'object' ? p.id.dettagliLogistici : null) });
     return codice;
   };
@@ -1125,6 +1129,28 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
       .eq('codice', codiceDi(daAnnullare));
     if (error) { console.error(error); return alert(`Errore nell'annullamento: ${error.message}\n\nServe lo script sql/categoria_annullamento.sql.`); }
     setDaAnnullare(null);
+    setRigaEspansaId(null);
+    fetchData();
+  };
+
+  // Recall: il cliente ha rimandato, non rinunciato. Il preventivo esce dagli sfumati (se c'era) e
+  // aspetta la sua data in Gestione. Uscendo dal recall (confermato, sfumato, ripristinato) la data
+  // resta scritta: e' l'unica traccia che il preventivo e' passato di li', e dice se i recall rendono. Un motivo di annullamento non ha piu' senso e se ne va; la nota,
+  // se c'e', si aggiunge in fondo alle note interne con la data di oggi, come le altre telefonate.
+  const confermaRecall = async ({ data, nota }) => {
+    const p = daRichiamare;
+    const [, m, g] = oggiLocaleISO().split('-');
+    const [ra, rm, rg] = data.split('-');
+    const riga = nota ? `${g}/${m}: recall al ${rg}/${rm}/${ra}, ${nota}` : null;
+    const noteInterne = riga ? [p.noteInterne, riga].filter(Boolean).join('\n') : p.noteInterne;
+    const { error } = await supabase.from('preventivi')
+      .update({
+        stato: STATO_PREVENTIVO.RECALL, dataRecall: data, noteInterne: noteInterne || null,
+        ...(p.stato === STATO_PREVENTIVO.ANNULLATO ? { categoriaAnnullamento: null, motivoAnnullamento: null } : {}),
+      })
+      .eq('codice', codiceDi(p));
+    if (error) { console.error(error); return alert(`Errore nel recall: ${error.message}\n\nServe lo script sql/preventivi_recall.sql.`); }
+    setDaRichiamare(null);
     setRigaEspansaId(null);
     fetchData();
   };
@@ -1982,7 +2008,15 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
           <td style={{ padding: '8px 10px', color: '#777', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
             {formattaDataIT(p.dataEmissione)}
           </td>
-          <td style={{ padding: '8px 10px' }}><span className={`badge-stato badge-mini ${classeBadgeStato(stato)}`}>{etichettaStatoPreventivo(stato)}</span></td>
+          <td style={{ padding: '8px 10px' }}>
+            <span className={`badge-stato badge-mini ${classeBadgeStato(stato)}`}>{etichettaStatoPreventivo(stato)}</span>
+            {/* Il recall porta la sua data: rossa quando e' arrivata, perche' quel cliente va chiamato oggi */}
+            {stato === STATO_PREVENTIVO.RECALL && p.dataRecall && (
+              <div style={{ fontSize: '0.72rem', marginTop: '2px', whiteSpace: 'nowrap', color: recallDaFare(p) ? '#b91c1c' : '#64748b', fontWeight: recallDaFare(p) ? 600 : 'normal' }}>
+                {recallDaFare(p) ? 'da chiamare · ' : 'il '}{formattaDataIT(p.dataRecall)}
+              </div>
+            )}
+          </td>
           <td style={{ padding: '8px 10px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
             {(() => {
               const { inizio } = estraiDateDaPeriodo(p.periodo);
@@ -2088,7 +2122,17 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
                   {p.stato === STATO_PREVENTIVO.PRENOTATO && !codiciPrenotati.has(String(codice)) && (
                     <button type="button" className="btn-icon-action" title="Nessuna prenotazione lo sta usando: riportalo a Confermato" onClick={() => cambiaStatoPreventivo(codice, STATO_PREVENTIVO.CONFERMATO)}><Icona nome="riporta" size={16} style={{ marginRight: 0 }} /></button>
                   )}
-                  {(p.stato === STATO_PREVENTIVO.REGISTRATO || p.stato === STATO_PREVENTIVO.CONFERMATO) && (
+                  {p.stato === STATO_PREVENTIVO.RECALL && (<>
+                    <button type="button" className="btn-icon-action success" title="Conferma" onClick={() => cambiaStatoPreventivo(codice, STATO_PREVENTIVO.CONFERMATO)}><Icona nome="salva" size={16} style={{ marginRight: 0 }} /></button>
+                    <button type="button" className="btn-icon-action" title="Sposta il recall a un'altra data" onClick={() => setDaRichiamare(p)}><Icona nome="recall" size={16} style={{ marginRight: 0 }} /></button>
+                    <button type="button" className="btn-icon-action" title="Riporta fra i registrati" onClick={() => ripristinaPreventivo(p)}><Icona nome="riporta" size={16} style={{ marginRight: 0 }} /></button>
+                  </>)}
+                  {/* Un registrato (anche in Azione richiesta) o uno gia' sfumato: il cliente ha
+                      rimandato, va risentito a una data. Un confermato no: ha gia' detto di si'. */}
+                  {(p.stato === STATO_PREVENTIVO.REGISTRATO || p.stato === STATO_PREVENTIVO.ANNULLATO) && (
+                    <button type="button" className="btn-icon-action" title="Recall: rimandato, da richiamare a una data" onClick={() => setDaRichiamare(p)}><Icona nome="recall" size={16} style={{ marginRight: 0 }} /></button>
+                  )}
+                  {(p.stato === STATO_PREVENTIVO.REGISTRATO || p.stato === STATO_PREVENTIVO.CONFERMATO || p.stato === STATO_PREVENTIVO.RECALL) && (
                     <button type="button" className="btn-icon-action danger" title="Segna il preventivo come sfumato" onClick={() => annullaPreventivo(p)}><Icona nome="annulla" size={16} style={{ marginRight: 0 }} /></button>
                   )}
                   {p.stato === STATO_PREVENTIVO.ANNULLATO && (<>
@@ -2129,7 +2173,7 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
           <label>Stato Documento:</label>
           <select value={filtroStato} onChange={(e) => setFiltroStato(e.target.value)}>
             <option value="">Tutti gli stati</option>
-            {[STATO_PREVENTIVO.REGISTRATO, STATO_PREVENTIVO.AZIONE_RICHIESTA, STATO_PREVENTIVO.CONFERMATO, STATO_PREVENTIVO.PRENOTATO, STATO_PREVENTIVO.ANNULLATO].map(stato => (
+            {[STATO_PREVENTIVO.REGISTRATO, STATO_PREVENTIVO.AZIONE_RICHIESTA, STATO_PREVENTIVO.RECALL, STATO_PREVENTIVO.CONFERMATO, STATO_PREVENTIVO.PRENOTATO, STATO_PREVENTIVO.ANNULLATO].map(stato => (
               <option key={stato} value={stato}>{etichettaStatoPreventivo(stato)}</option>
             ))}
           </select>
@@ -2618,8 +2662,11 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
         const schede = [
           { chiave: 'registrati', etichetta: 'Registrati', icona: 'daConfermare', lista: filtrati.filter(p => statoPreventivo(p) === STATO_PREVENTIVO.REGISTRATO), titolo: 'In attesa di risposta dal cliente, entro la validità dell\'offerta' },
           { chiave: 'azioneRichiesta', etichetta: 'Azione richiesta', icona: 'attesaPagamento', lista: filtrati.filter(p => statoPreventivo(p) === STATO_PREVENTIVO.AZIONE_RICHIESTA), titolo: 'Validità scaduta senza conferma: da sentire il cliente o da annullare' },
+          // Prima quelli da chiamare, dal piu' vecchio: sono in ritardo. Poi gli altri, per data.
+          { chiave: 'recall', etichetta: 'Recall', icona: 'recall', lista: filtrati.filter(p => statoPreventivo(p) === STATO_PREVENTIVO.RECALL).sort((a, b) => String(a.dataRecall || '').localeCompare(String(b.dataRecall || ''))), titolo: 'Clienti che hanno rimandato: da richiamare alla data scelta' },
           { chiave: 'confermati', etichetta: 'Confermati', icona: 'completate', lista: filtrati.filter(p => statoPreventivo(p) === STATO_PREVENTIVO.CONFERMATO), titolo: 'Confermati dal cliente, da collegare a una prenotazione' },
         ];
+        const recallOggi = schede.find(sc => sc.chiave === 'recall').lista.filter(p => recallDaFare(p)).length;
         // Come nelle prenotazioni: una sotto-scheda senza niente dentro non compare, e se quella
         // scelta si svuota (l'ultimo preventivo confermato, o escluso da un filtro) si passa alla
         // prima che ha ancora qualcosa.
@@ -2642,9 +2689,15 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
                 {visibili.map(sc => (
                   <button key={sc.chiave} className={`nav-btn ${attiva?.chiave === sc.chiave ? 'active' : ''}`} onClick={() => setGestioneTab(sc.chiave)} title={sc.titolo}>
                     <Icona nome={sc.icona} />{sc.etichetta} ({sc.lista.length})
+                    {sc.chiave === 'recall' && recallOggi > 0 && <span title="Da chiamare oggi o in ritardo" style={{ marginLeft: '6px', padding: '0 6px', borderRadius: '8px', background: '#dc2626', color: '#fff', fontSize: '0.72rem', fontWeight: 700 }}>{recallOggi}</span>}
                   </button>
                 ))}
               </nav>
+            )}
+            {attiva?.chiave === 'recall' && (
+              <p style={{ margin: '0 0 8px', fontSize: '0.82rem', color: '#475569' }}>
+                Clienti che hanno rimandato, non rinunciato. {recallOggi > 0 ? <><strong style={{ color: '#b91c1c' }}>{recallOggi}</strong> da chiamare oggi o in ritardo.</> : 'Nessuno da chiamare oggi.'} Dopo la telefonata: conferma, sposta il recall a un'altra data o segna come sfumato.
+              </p>
             )}
             {filtriPreventivi({ conStato: false })}
             {attiva
@@ -3011,6 +3064,18 @@ function Preventivatore({ user, onTrasformaInPrenotazione }) {
           etichettaConferma={daAnnullare.stato === STATO_PREVENTIVO.ANNULLATO ? 'Salva' : 'Segna come sfumato'}
           onConferma={confermaAnnullamentoPreventivo}
           onChiudi={() => setDaAnnullare(null)}
+        />
+      )}
+
+      {daRichiamare && (
+        <DialogoRecall
+          titolo={`${daRichiamare.stato === STATO_PREVENTIVO.RECALL ? 'Sposta il recall' : 'Recall'}: ${codiceDi(daRichiamare)}${daRichiamare.nomeReferente ? ` · ${daRichiamare.nomeReferente}` : ''}`}
+          spiegazione={daRichiamare.stato === STATO_PREVENTIVO.RECALL ? null
+            : `Il cliente ha rimandato: il preventivo ${daRichiamare.stato === STATO_PREVENTIVO.ANNULLATO ? 'esce dagli sfumati e ' : ''}aspetta in Gestione › Recall fino alla data scelta. Non conta come perso.`}
+          iniziale={{ data: daRichiamare.stato === STATO_PREVENTIVO.RECALL ? daRichiamare.dataRecall : null }}
+          etichettaConferma={daRichiamare.stato === STATO_PREVENTIVO.RECALL ? 'Sposta il recall' : 'Metti in recall'}
+          onConferma={confermaRecall}
+          onChiudi={() => setDaRichiamare(null)}
         />
       )}
     </>
