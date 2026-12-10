@@ -539,7 +539,7 @@ body {
 .nav-btn.active { background-color: #0f172a; color: white; }
 
 /* --- PROVA: sotto-navigazione a "segmented control" (per ora solo dove applicata la classe) --- */
-.subnav-segmented { display: inline-flex; gap: 2px; background: #e2e8f0; padding: 4px; border-radius: 10px; box-shadow: none; }
+.subnav-segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; background: #e2e8f0; padding: 4px; border-radius: 10px; box-shadow: none; }
 .subnav-segmented .nav-btn { background: transparent; color: #475569; border-radius: 7px; }
 .subnav-segmented .nav-btn:hover:not(.active) { background: rgba(255,255,255,0.6); }
 .subnav-segmented .nav-btn.active { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
