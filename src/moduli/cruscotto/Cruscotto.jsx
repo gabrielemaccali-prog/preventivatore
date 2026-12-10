@@ -37,6 +37,10 @@ const MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ot
 // Palette categoriale validata (dataviz skill): ordine fisso, mai riassegnata in base al filtro attivo.
 const PALETTE_CATEGORICA = ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834'];
 const COLORE_ALTRO = '#898781'; // ink muted, per "Non assegnato" / "Altro" / "Servizi accessori"
+// Al primo livello i noleggi sono una meta' del lavoro, non un avanzo: qui hanno un colore loro,
+// mentre piu' sotto restano il grigio con cui il resto del modulo li segna.
+const FAMIGLIA_CAMPI = 'Campi';
+const COLORI_FAMIGLIA = { [FAMIGLIA_CAMPI]: PALETTE_CATEGORICA[0], Noleggi: PALETTE_CATEGORICA[2] };
 // Una riga con un nome ma senza gioco a catalogo e' un servizio accessorio: un pernotto, una
 // personalizzazione. Non ha un centro di ricavo ne' una famiglia perche' non e' un gioco, e dirlo
 // per nome evita di confonderla con un'assegnazione dimenticata -- che invece va sistemata.
@@ -51,6 +55,19 @@ const COSTI_NOLEGGI = 'Noleggi';
 const SEDE_NON_INDICATA_ETICHETTA = 'Sede non indicata';
 const eServizioAccessorio = (r) => r.giocoId == null && !!r.nome;
 const COLORE_RICAVO = '#2a78d6';
+// L'arancio delle FORSE e' quello del badge nelle prenotazioni (.badge-stato.forse): fondo chiaro
+// e bordo scuro. Chiaro perche' un "forse" non e' un ricavo, e non deve pesare come il resto
+// della colonna; il bordo perche' senza di lui, in una pila, si legge male.
+const COLORE_FORSE = '#fed7aa';
+const BORDO_FORSE = '#9a3412';
+// L'asse del ricavo non si adatta ai dati: sale a scatti da 5.000 e arriva a 30.000, sempre.
+// Un asse che si riadatta a ogni filtro fa sembrare uguali un mese da 3.000 e uno da 28.000 --
+// in entrambi la colonna piu' alta tocca il bordo -- e due periodi non si confrontano piu' a
+// occhio. Il tetto si alza, di 5.000 in 5.000, solo quando un periodo lo supererebbe: un asse
+// piu' alto del previsto e' meglio di una colonna tagliata.
+const PASSO_ASSE = 5000;
+const TETTO_ASSE = 30000;
+const etichettaAsse = (v) => (v === 0 ? '€0' : `${v < 0 ? '-' : ''}€${Math.abs(v) / 1000}k`);
 const COLORE_COSTO = '#e34948';
 const COLORE_MARGINE = '#008300';
 const STROKE_ASSE = '#c3c2b7';
@@ -61,6 +78,14 @@ const nettoRicavo = (p) => p.prezzoVenditaNetto != null ? parseFloat(p.prezzoVen
 const nettoCampo = (p) => suoCampoDi(p) ? 0 : p.costoCampoNetto != null ? parseFloat(p.costoCampoNetto) : (parseFloat(p.costoCampo) || 0) / 1.22;
 const nettoRinf = (p) => p.costoRinfrescoNetto != null ? parseFloat(p.costoRinfrescoNetto) : (parseFloat(p.costoRinfresco) || 0) / 1.22;
 const nettoEreditato = (p) => p.ereditaCosti ? (parseFloat(p.costoEreditato) || 0) : 0;
+
+// Un noleggio e' una partita senza un nostro campo: il gioco parte, il cliente ci gioca dove vuole.
+// E' la stessa regola con cui la torta dei noleggi divide i ricavi, perche' due schede dello stesso
+// modulo non possono contare i noleggi in due modi diversi.
+const eNoleggio = (p) => !p.campoId;
+// Il buffet c'e' quando e' stato scelto il tipo di rinfresco, non quando costa: un rinfresco
+// compreso nel pacchetto costa zero ed e' stato servito lo stesso.
+const conBuffet = (p) => !!String(p.tipoRinfresco || '').trim();
 
 // Assegna un colore stabile per nome-centro in base alla posizione nell'elenco completo (ordine alfabetico),
 // cosi' un centro mantiene sempre lo stesso colore anche cambiando i filtri attivi.
@@ -90,6 +115,30 @@ const raggruppaPerCentro = (righe, getCentro, getValore) => {
   const top = voci.slice(0, 7);
   const restoValore = voci.slice(7).reduce((s, v) => s + v.valore, 0);
   return [...top, { nome: 'Altro', valore: restoValore }];
+};
+
+// La torta dell'andamento si guarda da un punto di vista alla volta. Queste sono le divisioni
+// possibili, nell'ordine in cui hanno senso, e per ognuna quella che si propone scendendo di un
+// livello: dentro un campo o una sede si vuole sapere quale gioco, dentro un gioco per chi.
+const DIVISIONI_TORTA = [
+  { id: 'famiglia', etichetta: 'Campi e noleggi', poi: null },
+  { id: 'campo', etichetta: 'Campo', poi: 'gioco' },
+  { id: 'provincia', etichetta: 'Provincia', poi: 'campo' },
+  { id: 'sede', etichetta: 'Sede', poi: 'gioco' },
+  { id: 'gioco', etichetta: 'Gioco', poi: 'centro' },
+  { id: 'centro', etichetta: 'Centro di ricavo', poi: 'gioco' },
+];
+const ETICHETTA_DIVISIONE = Object.fromEntries(DIVISIONI_TORTA.map(d => [d.id, d.etichetta]));
+// "Altro" e' la coda piegata dalla torta, non un posto: non esiste un filtro che la ritrovi, e
+// quindi e' l'unica fetta che non si apre. Tutte le altre, "Non assegnato" compreso, sono insiemi
+// veri di righe, e guardarle da vicino e' spesso il modo di capire cosa c'e' da sistemare.
+const fettaApribile = (nome) => nome !== 'Altro';
+const prossimaDivisione = (dim, nome) => {
+  if (dim === 'famiglia') return nome === FAMIGLIA_CAMPI ? 'campo' : 'sede';
+  // La fetta dei noleggi compare anche dividendo per campo o per provincia: li' dentro si guarda
+  // la sede da cui parte il gioco, che per un noleggio e' quello che il campo e' per una partita.
+  if (nome === COSTI_NOLEGGI) return 'sede';
+  return DIVISIONI_TORTA.find(d => d.id === dim)?.poi || dim;
 };
 
 // Come le righe scrivono "non parte da nessun magazzino": un extra, un servizio.
@@ -183,7 +232,7 @@ const annullatoMaNonPerso = (p) => {
 const TooltipPila = ({ active, payload, label, campi = { costo: 'costo', margine: 'margine' } }) => {
   if (!active || !payload?.length) return null;
   const riga0 = payload[0].payload;
-  const d = { ricavo: riga0.ricavo, costo: riga0[campi.costo], margine: riga0[campi.margine] };
+  const d = { ricavo: riga0.ricavo, costo: riga0[campi.costo], margine: riga0[campi.margine], forse: riga0.forse };
   const riga = (nome, valore, colore) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px' }}>
       <span style={{ color: colore }}>{nome}</span><span>{formattaEuro(valore)}</span>
@@ -195,6 +244,7 @@ const TooltipPila = ({ active, payload, label, campi = { costo: 'costo', margine
       {riga('Ricavo', d.ricavo, COLORE_RICAVO)}
       {riga('Costo', d.costo, COLORE_COSTO)}
       {riga('Margine', d.margine, d.margine >= 0 ? COLORE_MARGINE : COLORE_COSTO)}
+      {d.forse > 0 && riga('Forse (ricavo)', d.forse, BORDO_FORSE)}
     </div>
   );
 };
@@ -303,7 +353,9 @@ const statoConsuntivo = (voci) => {
 const ETICHETTA_CONSUNTIVO = { cons: 'Consuntivato', prev: 'Preventivo', misto: 'In parte consuntivato', vuoto: 'Niente da consuntivare' };
 
 function Cruscotto({ user }) {
-  const primaSchedaCR = ['cruscotto', 'andamento', 'pergioco', 'preventivi', 'annullati'].find(s => puoVedere(user, 'costiricavi', s)) || 'cruscotto';
+  // Si apre sull'andamento: e' la domanda da cui si parte -- come stiamo andando -- e il
+  // dettaglio partita per partita si guarda dopo, quando si cerca una riga precisa.
+  const primaSchedaCR = ['andamento', 'pergioco', 'cruscotto', 'preventivi', 'annullati'].find(s => puoVedere(user, 'costiricavi', s)) || 'andamento';
   const [currentView, setCurrentView] = useState(primaSchedaCR);
   const schermoStretto = useSchermoStretto();
 
@@ -969,7 +1021,6 @@ function Cruscotto({ user }) {
   // dove si sta andando. Le due domande sono diverse, quindi si sceglie.
   // Accesa all'apertura: di norma si guarda quello che e' stato venduto davvero, e una FORSE e'
   // un'ipotesi. Chi vuole vedere anche il futuro la spegne.
-  const [soloConfermate, setSoloConfermate] = useState(true);
   const [centroCostoSel, setCentroCostoSel] = useState("");
   const [centroRicavoSel, setCentroRicavoSel] = useState("");
 
@@ -1129,6 +1180,11 @@ function Cruscotto({ user }) {
   const [motivoAnn, setMotivoAnn] = useState(null); // categoria scelta ('' = non classificati), null = tutte
   // Vale solo per i preventivi: una prenotazione annullata non porta i km.
   const [soloVicini, setSoloVicini] = useState(false);
+  // Anche questo vale solo per i preventivi: un'offerta con piu' soluzioni alternative sfuma tutta
+  // insieme, e contare ogni opzione come un preventivo perso gonfia quello che abbiamo perso
+  // davvero. E' lo stesso filtro della scheda Preventivi, ma con la sua spunta: due schede che si
+  // cambiano i filtri a vicenda, senza dirlo, sono peggio di due spunte da mettere.
+  const [senzaOpzioniAnn, setSenzaOpzioniAnn] = useState(false);
 
   const dataAnnullatoDi = useCallback((p) => String((annullatiPren ? p.data : p.dataEmissione) || '').slice(0, 10), [annullatiPren]);
   // L'elenco degli sfumati si legge a pagine da 50; cambiando i filtri si riparte dalla prima.
@@ -1139,6 +1195,7 @@ function Cruscotto({ user }) {
       if (annoAnn && data.slice(0, 4) !== annoAnn) return false;
       if (meseAnnSel && parseInt(data.slice(5, 7), 10) !== parseInt(meseAnnSel, 10)) return false;
       if (fuoriSettimana(settimanaAnn, data)) return false;
+      if (!annullatiPren && senzaOpzioniAnn && p.mostraComeOpzioni) return false;
       // Senza distanza non si sa da che parte della soglia stia, quindi resta fuori dai vicini.
       if (!annullatiPren && soloVicini) {
         const km = kmDi(p);
@@ -1222,7 +1279,7 @@ function Cruscotto({ user }) {
       // li annulla gliela da'. Si contano per dire quanti potrebbero ancora arrivare in questa lista.
       azioneRichiesta: nelPeriodo.filter(p => statoPreventivoDi(p) === STATO_PREVENTIVO.AZIONE_RICHIESTA).length,
     };
-  }, [annullatiPren, tutteLePrenotazioni, preventivi, dataAnnullatoDi, annoAnn, meseAnnSel, periodoAnn, statoAnn, motivoAnn, soloVicini, valoriVoucher]);
+  }, [annullatiPren, tutteLePrenotazioni, preventivi, dataAnnullatoDi, annoAnn, meseAnnSel, periodoAnn, statoAnn, motivoAnn, soloVicini, senzaOpzioniAnn, valoriVoucher]);
   const pagineAnnullati = usePaginazione(statAnnullati.righe.length, [annullatiPren, periodoAnn, statoAnn, motivoAnn, soloVicini]);
 
   // Che fine ha fatto una partita annullata, in due parole. Lo stato da solo direbbe "ANNULLATA"
@@ -1289,15 +1346,17 @@ function Cruscotto({ user }) {
   // totali quadrati con il resto del modulo invece di inventare una categoria che non esiste.
   const [raggruppaPer, setRaggruppaPer] = useState('centro');
 
-  const righePerGioco = useMemo(() => {
+  // Le righe si costruiscono due volte sulle stesse regole: una per quello che la scheda mostra,
+  // una per le sole FORSE, che il grafico vuole anche quando il resto guarda solo le confermate.
+  // Il filtro di stato arriva da fuori; periodo, voci, sconto e compensi restano scritti una volta.
+  const righeDa = useCallback((tieni) => {
     const righe = [];
     prenotazioni.forEach(p => {
       if (!p.data) return;
       if (annoSel && p.data.slice(0, 4) !== annoSel) return;
       if (annoSel && meseSel && parseInt(p.data.slice(5, 7), 10) !== parseInt(meseSel, 10)) return;
       if (fuoriSettimana(settimanaAnd, p.data)) return;
-      // "Confermate" vuol dire giocate davvero: anche le pregresse della vecchia gestione.
-      if (soloConfermate && !giocata(p)) return;
+      if (!tieni(p)) return;
       const voci = Array.isArray(p.voci) ? p.voci.filter(Boolean) : [];
       const costoStruttura = nettoCampo(p) + nettoRinf(p);
       // Il compenso sta sulla prenotazione, non sul singolo gioco: va sul gioco che la identifica,
@@ -1332,17 +1391,26 @@ function Cruscotto({ user }) {
       }
     });
     return righe;
-  }, [prenotazioni, annoSel, meseSel, periodoAnd, soloConfermate, sedeDiRipiego, nostra, nomeSedeDiId, compensoPrevisto, compensoConsuntivato]);
+  }, [prenotazioni, annoSel, meseSel, periodoAnd, sedeDiRipiego, nostra, nomeSedeDiId, compensoPrevisto, compensoConsuntivato]);
+
+  // Le righe sono quelle giocate davvero -- le pregresse della vecchia gestione comprese. Le
+  // partite ancora da confermare non entrano qui: i loro numeri sono un'ipotesi, e sporcherebbero
+  // costi e margini. Nel grafico si vedono comunque, a parte, in cima alla colonna.
+  const righePerGioco = useMemo(() => righeDa(giocata), [righeDa]);
+  // Le FORSE a parte, sempre: sono l'ipotesi che sta in cima alla colonna dell'andamento.
+  const righeForse = useMemo(() => righeDa(p => p.stato === STATO_PREN.FORSE), [righeDa]);
 
   // Anche i grafici guardano le righe, non le vendite intere. Un grafico intitolato "ricavi per
   // centro di ricavo" che non sa mostrare i 600 euro di Archery Tag, perche' sono stati venduti
   // dentro una partita di Bubble Football, sta rispondendo a una domanda diversa da quella che
   // ha scritto in cima. Anno e mese sono gia' applicati a monte: qui restano i due centri.
-  const righeAndamento = useMemo(() => righePerGioco.filter(r => {
+  const neiCentri = useCallback((r) => {
     if (centroCostoSel && centroCostoDi(r.pren) !== centroCostoSel) return false;
     if (centroRicavoSel && centroRicavoDiRiga(r) !== centroRicavoSel) return false;
     return true;
-  }), [righePerGioco, centroCostoSel, centroRicavoSel, centroCostoDi, centroRicavoDiRiga]);
+  }, [centroCostoSel, centroRicavoSel, centroCostoDi, centroRicavoDiRiga]);
+  const righeAndamento = useMemo(() => righePerGioco.filter(neiCentri), [righePerGioco, neiCentri]);
+  const righeForseAndamento = useMemo(() => righeForse.filter(neiCentri), [righeForse, neiCentri]);
 
   const datiBarre = useMemo(() => {
     // Qui il costo e' quello preventivo: e' l'unico che esiste su tutte le partite, e un grafico
@@ -1351,60 +1419,101 @@ function Cruscotto({ user }) {
       const costo = r.costo + r.compPrev;
       dove.ricavo += r.ricavo; dove.costo += costo; dove.margine += (r.ricavo - costo);
     };
+    // Il forse e' solo ricavo: il suo costo non si somma a quello vero, perche' finche' la partita
+    // non e' confermata quel costo non lo abbiamo sostenuto.
+    const forsePer = {};
+    righeForseAndamento.forEach(r => {
+      const k = annoSel ? String(parseInt(r.pren.data.slice(5, 7), 10) - 1) : r.pren.data.slice(0, 4);
+      forsePer[k] = (forsePer[k] || 0) + r.ricavo;
+    });
     if (!annoSel) {
       const per = {};
-      righeAndamento.forEach(r => {
-        const anno = r.pren.data.slice(0, 4);
-        if (!per[anno]) per[anno] = { periodo: anno, ricavo: 0, costo: 0, margine: 0 };
-        somma(per[anno], r);
-      });
+      const slot = (anno) => {
+        if (!per[anno]) per[anno] = { periodo: anno, ricavo: 0, costo: 0, margine: 0, forse: 0 };
+        return per[anno];
+      };
+      righeAndamento.forEach(r => somma(slot(r.pren.data.slice(0, 4)), r));
+      // Un anno fatto di sole FORSE -- la stagione che viene -- esiste solo qui: va creato.
+      Object.entries(forsePer).forEach(([anno, v]) => { slot(anno).forse = v; });
       return Object.values(per).sort((a, b) => a.periodo.localeCompare(b.periodo));
     }
-    const per = MESI.map(label => ({ periodo: label, ricavo: 0, costo: 0, margine: 0 }));
+    const per = MESI.map(label => ({ periodo: label, ricavo: 0, costo: 0, margine: 0, forse: 0 }));
     righeAndamento.forEach(r => {
       const mIdx = parseInt(r.pren.data.slice(5, 7), 10) - 1;
       if (mIdx < 0 || mIdx > 11) return;
       somma(per[mIdx], r);
     });
+    Object.entries(forsePer).forEach(([i, v]) => { if (per[i]) per[i].forse = v; });
     return per;
-  }, [righeAndamento, annoSel]);
+  }, [righeAndamento, righeForseAndamento, annoSel]);
 
-  const mappaColoriRicavo = useMemo(() => mappaColoriCentri(giochi.map(g => g.centro_ricavo)), [giochi]);
+  // Dove arriva l'asse: ai 30.000 fissi, o al primo scatto da 5.000 che contiene la colonna piu'
+  // alta. Sotto lo zero scende allo stesso modo, quando un periodo chiude in perdita.
+  const asseRicavo = useMemo(() => {
+    const cime = datiBarre.map(d => d.costo + Math.max(d.margine, 0) + (d.forse || 0));
+    const fondi = datiBarre.map(d => Math.min(d.margine, 0));
+    const max = Math.ceil(Math.max(TETTO_ASSE, ...cime) / PASSO_ASSE) * PASSO_ASSE;
+    const min = Math.floor(Math.min(0, ...fondi) / PASSO_ASSE) * PASSO_ASSE;
+    const ticks = [];
+    for (let v = min; v <= max; v += PASSO_ASSE) ticks.push(v);
+    return { dominio: [min, max], ticks };
+  }, [datiBarre]);
+
   const mappaColoriCosto = useMemo(() => mappaColoriCentri(campi.map(c => c.centroCosto)), [campi]);
-  const datiTortaRicavi = useMemo(() => raggruppaPerCentro(righeAndamento, centroRicavoDiRiga, (r) => r.ricavo), [righeAndamento, centroRicavoDiRiga]);
-  // I costi si dividono in due storie che non si confrontano fra loro. Una partita su un nostro
-  // campo porta affitto e rinfresco e si guarda per centro di costo; un noleggio giocato dal cliente
-  // non ha campo, e quello che costa dipende da dove parte il gioco -- quindi si guarda per sede.
-  // Insieme in una torta sola finivano dieci campi e una fetta informe: separate, ognuna risponde
-  // alla sua domanda.
-  const costoDiRiga = useCallback((r) => r.costo + r.compPrev, []);
-  // Ogni torta si guarda da due punti di vista, e l'interruttore passa dall'uno all'altro senza
-  // cambiare i numeri: cambia solo come si raggruppano.
-  //   campi    per centro di costo (il singolo campo) o per provincia, per vedere dove si gioca
-  //   noleggi  per sede da cui parte il gioco o per gioco, per vedere cosa costa invece di chi
-  const [campiPerProvincia, setCampiPerProvincia] = useState(false);
-  const [noleggiPerGioco, setNoleggiPerGioco] = useState(false);
+  // Il ricavo si divide in due storie che non si confrontano fra loro. Una partita su un nostro
+  // campo si guarda per campo, perche' e' il campo che la rende possibile; un noleggio giocato dal
+  // cliente non ha campo, e quello che conta e' da dove parte il gioco. Insieme in una torta sola
+  // finivano dieci campi e una fetta informe: separate, ognuna risponde alla sua domanda, e le due
+  // insieme fanno tutto il ricavo del periodo.
+  // Dove si sta guardando: ogni passo del percorso e' un filtro ("solo i noleggi", "solo
+  // Laquilone"), la divisione dice come tagliare quello che resta. Due cose separate di proposito:
+  // i pulsanti cambiano il taglio senza perdere il posto, e la briciola di pane riporta su.
+  const [percorsoTorta, setPercorsoTorta] = useState([]);
+  const [divisioneTorta, setDivisioneTorta] = useState('famiglia');
   const provinciaDelCampo = useCallback((p) => campi.find(c => c.id === p.campoId)?.provincia || 'Provincia non indicata', [campi]);
   const nomeGiocoDiRiga = useCallback((r) => (r.giocoId != null ? giocoPerId[r.giocoId]?.nome : null) || r.nome || 'Non assegnato', [giocoPerId]);
-  const datiTortaCampi = useMemo(
-    () => raggruppaPerCentro(
-      righeAndamento.filter(r => r.pren.campoId),
-      campiPerProvincia ? (r) => provinciaDelCampo(r.pren) : (r) => centroCostoDi(r.pren),
-      costoDiRiga
-    ),
-    [righeAndamento, campiPerProvincia, provinciaDelCampo, centroCostoDi, costoDiRiga]
+  // Come si chiama una riga secondo il punto di vista scelto. Campo e provincia non esistono per un
+  // noleggio, e invece di inventare un "non indicato" lo dicono per quello che e': un noleggio.
+  const valoreTorta = useCallback((r, dim) => {
+    if (dim === 'famiglia') return r.pren.campoId ? FAMIGLIA_CAMPI : COSTI_NOLEGGI;
+    if (dim === 'campo') return centroCostoDi(r.pren);
+    if (dim === 'provincia') return r.pren.campoId ? provinciaDelCampo(r.pren) : COSTI_NOLEGGI;
+    if (dim === 'sede') return r.sede || SEDE_NON_INDICATA_ETICHETTA;
+    if (dim === 'gioco') return nomeGiocoDiRiga(r);
+    return centroRicavoDiRiga(r);
+  }, [centroCostoDi, provinciaDelCampo, nomeGiocoDiRiga, centroRicavoDiRiga]);
+  const righeTorta = useMemo(
+    () => righeAndamento.filter(r => percorsoTorta.every(t => valoreTorta(r, t.dim) === t.nome)),
+    [righeAndamento, percorsoTorta, valoreTorta]
   );
-  const datiTortaNoleggi = useMemo(
-    () => raggruppaPerCentro(
-      righeAndamento.filter(r => !r.pren.campoId),
-      noleggiPerGioco ? nomeGiocoDiRiga : (r) => r.sede || SEDE_NON_INDICATA_ETICHETTA,
-      costoDiRiga
-    ),
-    [righeAndamento, noleggiPerGioco, nomeGiocoDiRiga, costoDiRiga]
+  const datiTorta = useMemo(
+    () => raggruppaPerCentro(righeTorta, (r) => valoreTorta(r, divisioneTorta), (r) => r.ricavo),
+    [righeTorta, divisioneTorta, valoreTorta]
   );
+  const totaleTorta = useMemo(() => datiTorta.reduce((t, v) => t + v.valore, 0), [datiTorta]);
+  // Al centro della ciambella, sotto il totale: quante partite ci sono dentro. Si contano le
+  // prenotazioni, non le righe -- una partita con due giochi resta una partita.
+  const partiteTorta = useMemo(() => new Set(righeTorta.map(r => r.pren.id)).size, [righeTorta]);
   const mappaColoriSedi = useMemo(() => mappaColoriCentri(sedi.map(x => x.nome)), [sedi]);
+  const mappaColoriRicavo = useMemo(() => mappaColoriCentri(giochi.map(g => g.centro_ricavo)), [giochi]);
   const mappaColoriGiochi = useMemo(() => mappaColoriCentri(giochi.map(g => g.nome)), [giochi]);
   const mappaColoriProvince = useMemo(() => mappaColoriCentri(campi.map(c => c.provincia)), [campi]);
+  const mappaColoriDivisione = { campo: mappaColoriCosto, provincia: mappaColoriProvince, sede: mappaColoriSedi, gioco: mappaColoriGiochi, centro: mappaColoriRicavo };
+  const coloreFetta = (nome) => (divisioneTorta === 'famiglia'
+    ? (COLORI_FAMIGLIA[nome] || COLORE_ALTRO)
+    : coloreCentro(mappaColoriDivisione[divisioneTorta], nome));
+
+  const scendiNellaTorta = (nome) => {
+    if (!nome || !fettaApribile(nome)) return;
+    setPercorsoTorta(prima => [...prima, { dim: divisioneTorta, nome }]);
+    setDivisioneTorta(prossimaDivisione(divisioneTorta, nome));
+  };
+  const risaliNellaTorta = (quanti) => {
+    const resta = percorsoTorta.slice(0, quanti);
+    const ultimo = resta[resta.length - 1];
+    setPercorsoTorta(resta);
+    setDivisioneTorta(ultimo ? prossimaDivisione(ultimo.dim, ultimo.nome) : 'famiglia');
+  };
 
 
   // A che gruppo appartiene una riga, secondo la dimensione scelta. Il nome arriva dal catalogo
@@ -1427,17 +1536,22 @@ function Cruscotto({ user }) {
     const per = {};
     righePerGioco.forEach(r => {
       const k = gruppoDi(r);
-      if (!per[k]) per[k] = { nome: k, ricavo: 0, costo: 0, compPrev: 0, compCons: 0, partite: new Set() };
+      if (!per[k]) per[k] = { nome: k, ricavo: 0, costo: 0, compPrev: 0, compCons: 0, partite: new Set(), noleggi: new Set(), buffet: new Set() };
       per[k].ricavo += r.ricavo;
       per[k].costo += r.costo;
       per[k].compPrev += r.compPrev;
       per[k].compCons += r.compCons;
       per[k].partite.add(r.pren.id);
+      // Si contano le partite, non le righe: una prenotazione con due giochi e' un noleggio solo.
+      if (eNoleggio(r.pren)) per[k].noleggi.add(r.pren.id);
+      if (conBuffet(r.pren)) per[k].buffet.add(r.pren.id);
     });
     return Object.values(per)
       .map(v => ({
         ...v,
         partite: v.partite.size,
+        noleggi: v.noleggi.size,
+        buffet: v.buffet.size,
         costoPrev: v.costo + v.compPrev,
         costoCons: v.costo + v.compCons,
         marginePrev: v.ricavo - v.costo - v.compPrev,
@@ -1449,6 +1563,10 @@ function Cruscotto({ user }) {
   // Le partite totali si contano sulle prenotazioni, non sommando i gruppi: una prenotazione con
   // due giochi di centri diversi compare in due gruppi ed e' giusto cosi', ma resta una partita.
   const partiteTotali = useMemo(() => new Set(righePerGioco.map(r => r.pren.id)).size, [righePerGioco]);
+  // Noleggi e buffet si contano sulle prenotazioni per lo stesso motivo. Non sono due categorie che
+  // si escludono: un noleggio col rinfresco sta in tutti e due, e non devono sommare alle partite.
+  const noleggiTotali = useMemo(() => new Set(righePerGioco.filter(r => eNoleggio(r.pren)).map(r => r.pren.id)).size, [righePerGioco]);
+  const buffetTotali = useMemo(() => new Set(righePerGioco.filter(r => conBuffet(r.pren)).map(r => r.pren.id)).size, [righePerGioco]);
   const totaliPerGioco = useMemo(() => gruppiPerGioco.reduce(
     (a, v) => ({
       ricavo: a.ricavo + v.ricavo,
@@ -1465,6 +1583,8 @@ function Cruscotto({ user }) {
     const ws = XLSX.utils.json_to_sheet(gruppiPerGioco.map(v => ({
       [ETICHETTE_RAGGRUPPAMENTO[raggruppaPer]]: v.nome,
       Partite: v.partite,
+      'di cui noleggi': v.noleggi,
+      'di cui buffet': v.buffet,
       Ricavo: +v.ricavo.toFixed(2),
       'Costo preventivo': +v.costoPrev.toFixed(2),
       'Costo consuntivo': +v.costoCons.toFixed(2),
@@ -1476,56 +1596,148 @@ function Cruscotto({ user }) {
     XLSX.writeFile(wb, `Costi_Ricavi_per_${raggruppaPer}.xlsx`);
   };
 
-  // Sullo stretto resta la sola percentuale: il nome lo dice la legenda, e attaccato alla fetta
-  // uscirebbe dal riquadro.
-  const etichettaFetta = ({ nome, percent }) => {
-    if (percent <= 0.08) return '';
-    return schermoStretto ? `${(percent * 100).toFixed(0)}%` : `${nome} ${(percent * 100).toFixed(0)}%`;
+  // La percentuale sta dentro la fetta, in bianco: i nomi li dice la legenda, che ha anche gli
+  // importi, e le linee che uscivano dalla torta rubavano meta' del riquadro. Sotto il sette per
+  // cento la fetta e' troppo sottile perche' due cifre ci stiano dentro, e resta muta.
+  const etichettaFetta = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }) => {
+    if (percent <= 0.07) return null;
+    const raggio = innerRadius + (outerRadius - innerRadius) / 2;
+    const rad = -midAngle * (Math.PI / 180);
+    return (
+      <text
+        x={cx + raggio * Math.cos(rad)} y={cy + raggio * Math.sin(rad)}
+        fill="#fff" textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={600}
+      >{`${Math.round(percent * 100)}%`}</text>
+    );
   };
 
-  // Una torta: cambiano titolo, spiegazione, colori e l'eventuale interruttore del raggruppamento.
+  // La torta dell'andamento: una sola, che si guarda da piu' punti di vista. I pulsanti scelgono il
+  // taglio, il clic su una fetta scende dentro quella fetta, la briciola di pane riporta su.
   // minWidth 0 e' quello che la tiene dentro il riquadro: senza, un grafico in un contenitore flex
   // non si restringe sotto la sua larghezza di partenza e sborda a destra.
-  const torta = (titolo, spiegazione, dati, colori, vuoto, interruttore = null) => (
-    <div className="admin-table-box-full" style={{ flex: '1 1 320px', minWidth: 0, padding: '16px 8px' }}>
-      <h3 style={{ margin: '0 0 2px 14px', fontSize: '1rem' }}>{titolo}</h3>
-      <p style={{ margin: '0 0 8px 14px', fontSize: '0.78rem', color: INK_MUTED }}>{spiegazione}</p>
-      {interruttore && (
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 6px 14px', fontSize: '0.8rem', color: '#334155', cursor: 'pointer' }} title={interruttore.titolo}>
-          <input type="checkbox" checked={interruttore.attivo} onChange={(e) => interruttore.cambia(e.target.checked)} />
-          {interruttore.etichetta}
-        </label>
-      )}
-      {dati.length === 0 ? (
-        <p style={{ textAlign: 'center', color: '#666', padding: '20px' }}>{vuoto}</p>
-      ) : (
-        <ResponsiveContainer width="100%" height={schermoStretto ? 280 : 320}>
-          <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
-            <Pie data={dati} dataKey="valore" nameKey="nome" cx="50%" cy="50%" outerRadius={schermoStretto ? '72%' : 100} label={etichettaFetta} labelLine={!schermoStretto}>
-              {dati.map(v => <Cell key={v.nome} fill={coloreCentro(colori, v.nome)} />)}
-            </Pie>
-            <Tooltip formatter={(value) => formattaEuro(value)} />
-            <Legend wrapperStyle={{ fontSize: '0.8rem' }} />
-          </PieChart>
-        </ResponsiveContainer>
-      )}
-    </div>
-  );
+  const tortaModulabile = () => {
+    const dentro = percorsoTorta.length ? percorsoTorta[percorsoTorta.length - 1].nome : null;
+    const passoBriciola = { background: 'none', border: 'none', padding: '2px 4px', font: 'inherit', borderRadius: '4px' };
+    return (
+      <div className="admin-table-box-full" style={{ marginTop: '20px', padding: '16px 8px' }}>
+        <h3 style={{ margin: '0 0 2px 14px', fontSize: '1rem' }}>
+          Ricavo {dentro ? <>di <strong>{dentro}</strong></> : 'del periodo'}
+        </h3>
+        <p style={{ margin: '0 0 10px 14px', fontSize: '0.78rem', color: INK_MUTED }}>
+          Scegli come dividerlo, oppure clicca una fetta per guardare solo quella. «Altro» è la coda delle voci piccole, non un posto: non si apre.
+        </p>
+
+        <nav style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px', margin: '0 0 8px 14px', fontSize: '0.85rem' }} aria-label="Dove stai guardando">
+          <button
+            type="button" onClick={() => risaliNellaTorta(0)} disabled={percorsoTorta.length === 0}
+            style={{ ...passoBriciola, color: percorsoTorta.length === 0 ? '#0f172a' : '#0288d1', fontWeight: percorsoTorta.length === 0 ? 600 : 400, textDecoration: percorsoTorta.length === 0 ? 'none' : 'underline', cursor: percorsoTorta.length === 0 ? 'default' : 'pointer' }}
+          >Tutto</button>
+          {percorsoTorta.map((t, i) => {
+            const ultimo = i === percorsoTorta.length - 1;
+            return (
+              <Fragment key={`${t.dim}-${t.nome}`}>
+                <span style={{ color: '#94a3b8' }}>›</span>
+                <button
+                  type="button" onClick={() => risaliNellaTorta(i + 1)} disabled={ultimo}
+                  title={`${ETICHETTA_DIVISIONE[t.dim]}: ${t.nome}`}
+                  style={{ ...passoBriciola, color: ultimo ? '#0f172a' : '#0288d1', fontWeight: ultimo ? 600 : 400, textDecoration: ultimo ? 'none' : 'underline', cursor: ultimo ? 'default' : 'pointer' }}
+                >{t.nome}</button>
+              </Fragment>
+            );
+          })}
+        </nav>
+
+        <div className="subnav-segmented" style={{ margin: '0 0 6px 14px' }}>
+          {DIVISIONI_TORTA.map(d => (
+            <button
+              key={d.id} type="button" className={`nav-btn ${divisioneTorta === d.id ? 'active' : ''}`}
+              style={{ fontSize: '0.8rem', padding: '6px 11px' }}
+              onClick={() => setDivisioneTorta(d.id)}
+            >{d.etichetta}</button>
+          ))}
+        </div>
+
+        {datiTorta.length === 0 ? (
+          <div style={{ textAlign: 'center', color: '#666', padding: '24px' }}>
+            <p style={{ margin: '0 0 10px' }}>Niente da mostrare qui: i filtri in alto hanno svuotato questo ramo.</p>
+            {percorsoTorta.length > 0 && (
+              <button type="button" onClick={() => risaliNellaTorta(0)} style={{ padding: '6px 14px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#fff', cursor: 'pointer' }}>Torna a tutto</button>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+            {/* Il totale sta al centro del buco: e' il numero che si cerca per primo, e la ciambella
+                glielo tiene libero. Va scritto dopo il grafico, o il disegno gli passa sopra, e non
+                prende i clic, cosi' le fette sotto restano vive anche al centro. */}
+            <div style={{ flex: '1 1 320px', minWidth: 0, position: 'relative' }}>
+              <ResponsiveContainer width="100%" height={schermoStretto ? 280 : 320}>
+                <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
+                  {/* Recharts consegna il dato della fetta in piu' forme, a seconda di come ha costruito
+                      il settore: si prende la prima che porta un nome. */}
+                  <Pie
+                    data={datiTorta} dataKey="valore" nameKey="nome" cx="50%" cy="50%"
+                    innerRadius={schermoStretto ? '41%' : 58} outerRadius={schermoStretto ? '72%' : 100}
+                    label={etichettaFetta} labelLine={false}
+                    onClick={(d) => scendiNellaTorta(d?.nome || d?.payload?.nome || d?.payload?.payload?.nome)}
+                  >
+                    {datiTorta.map(v => (
+                      <Cell key={v.nome} fill={coloreFetta(v.nome)} style={{ cursor: fettaApribile(v.nome) ? 'pointer' : 'default' }} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(value) => formattaEuro(value)} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div style={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', textAlign: 'center' }}>
+                <span style={{ fontSize: '0.72rem', color: INK_MUTED, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{dentro || 'Ricavo'}</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>{formattaEuro(totaleTorta)}</span>
+                <span style={{ fontSize: '0.72rem', color: INK_MUTED }}>{partiteTorta} {partiteTorta === 1 ? 'partita' : 'partite'}</span>
+              </div>
+            </div>
+            {/* La legenda e' anche il modo di scendere da tastiera, e dice gli importi: sulla fetta
+                ci sta solo la percentuale. */}
+            <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '1px' }}>
+              {datiTorta.map(v => {
+                const apre = fettaApribile(v.nome);
+                const quota = totaleTorta > 0 ? (v.valore / totaleTorta) * 100 : 0;
+                return (
+                  <button
+                    key={v.nome} type="button" disabled={!apre} onClick={() => scendiNellaTorta(v.nome)}
+                    title={apre ? `Guarda solo ${v.nome}` : 'La coda delle voci piccole: non è un posto solo'}
+                    style={{
+                      display: 'grid', gridTemplateColumns: '12px minmax(0, 1fr) auto 3.2em 10px', alignItems: 'center', gap: '10px',
+                      background: 'none', border: 'none', padding: '6px 8px', borderRadius: '6px', font: 'inherit',
+                      fontSize: '0.85rem', color: apre ? '#0f172a' : '#64748b', textAlign: 'left', cursor: apre ? 'pointer' : 'default',
+                    }}
+                  >
+                    <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: coloreFetta(v.nome) }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.nome}</span>
+                    <strong>{formattaEuro(v.valore)}</strong>
+                    <span style={{ color: '#64748b', textAlign: 'right' }}>{quota.toFixed(0)}%</span>
+                    <span style={{ color: '#cbd5e1' }}>{apre ? '›' : ''}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
       <nav className="modulo-subnav no-print subnav-segmented">
-        {puoVedere(user, 'costiricavi', 'cruscotto') && (
-          <button className={`nav-btn ${currentView === 'cruscotto' ? 'active' : ''}`} onClick={() => setCurrentView("cruscotto")}><Icona nome="cruscotto" />Dettaglio</button>
-        )}
         {puoVedere(user, 'costiricavi', 'andamento') && (
           <button className={`nav-btn ${currentView === 'andamento' ? 'active' : ''}`} onClick={() => setCurrentView("andamento")}><Icona nome="andamento" />Andamento</button>
         )}
-        {puoVedere(user, 'costiricavi', 'preventivi') && (
-          <button className={`nav-btn ${currentView === 'preventivi' ? 'active' : ''}`} onClick={() => setCurrentView("preventivi")}><Icona nome="preventivatore" />Preventivi</button>
-        )}
         {puoVedere(user, 'costiricavi', 'pergioco') && (
           <button className={`nav-btn ${currentView === 'pergioco' ? 'active' : ''}`} onClick={() => setCurrentView("pergioco")}><Icona nome="giochi" />Per gioco</button>
+        )}
+        {puoVedere(user, 'costiricavi', 'cruscotto') && (
+          <button className={`nav-btn ${currentView === 'cruscotto' ? 'active' : ''}`} onClick={() => setCurrentView("cruscotto")}><Icona nome="cruscotto" />Dettaglio</button>
+        )}
+        {puoVedere(user, 'costiricavi', 'preventivi') && (
+          <button className={`nav-btn ${currentView === 'preventivi' ? 'active' : ''}`} onClick={() => setCurrentView("preventivi")}><Icona nome="preventivatore" />Preventivi</button>
         )}
         {puoVedere(user, 'costiricavi', 'annullati') && (
           <button className={`nav-btn ${currentView === 'annullati' ? 'active' : ''}`} onClick={() => setCurrentView("annullati")}><Icona nome="annulla" />Sfumati</button>
@@ -1671,12 +1883,6 @@ function Cruscotto({ user }) {
                 {centriRicavoDisponibili.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
-            <div className="filtro-group" style={{ flex: '0 1 auto', justifyContent: 'flex-end' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title="Lascia fuori le partite ancora da confermare: i loro numeri sono un'ipotesi">
-                <input type="checkbox" checked={soloConfermate} onChange={(e) => setSoloConfermate(e.target.checked)} />
-                Mostra solo confermate
-              </label>
-            </div>
           </div>
 
           <div className="admin-table-box-full" style={{ marginTop: '20px', padding: '16px 8px' }}>
@@ -1685,47 +1891,25 @@ function Cruscotto({ user }) {
                 Un mese in perdita esce sotto lo zero, che e' il modo piu' onesto di dirlo. */}
             <p style={{ margin: '0 0 10px 14px', fontSize: '0.78rem', color: INK_MUTED }}>
               Ogni colonna è il ricavo del periodo, diviso in costo e margine. Sotto lo zero il costo ha superato il ricavo.
+              {' '}In cima, in arancio, il ricavo delle partite ancora da confermare: è un'ipotesi, e non porta con sé il suo costo.
+              {' '}L'asse sale a scatti di {PASSO_ASSE / 1000} mila fino a {TETTO_ASSE / 1000}, uguale con qualunque filtro, così due periodi si confrontano a occhio.
             </p>
             <ResponsiveContainer width="100%" height={340}>
               <BarChart data={datiBarre} margin={{ top: 10, right: 20, left: 0, bottom: 0 }} barCategoryGap="20%">
                 <CartesianGrid vertical={false} stroke={STROKE_GRIGLIA} />
                 <XAxis dataKey="periodo" stroke={STROKE_ASSE} tick={{ fill: INK_MUTED, fontSize: 12 }} axisLine={{ stroke: STROKE_ASSE }} tickLine={false} />
-                <YAxis stroke={STROKE_ASSE} tick={{ fill: INK_MUTED, fontSize: 12 }} axisLine={{ stroke: STROKE_ASSE }} tickLine={false} tickFormatter={(v) => `€${v}`} />
+                <YAxis stroke={STROKE_ASSE} tick={{ fill: INK_MUTED, fontSize: 12 }} axisLine={{ stroke: STROKE_ASSE }} tickLine={false} domain={asseRicavo.dominio} ticks={asseRicavo.ticks} tickFormatter={etichettaAsse} />
                 <Tooltip content={<TooltipPila />} cursor={{ fill: 'rgba(148,163,184,0.12)' }} />
                 <Legend wrapperStyle={{ fontSize: '0.85rem' }} />
                 <ReferenceLine y={0} stroke={STROKE_ASSE} />
                 <Bar dataKey="costo" name="Costo" stackId="conto" fill={COLORE_COSTO} maxBarSize={36} />
                 <Bar dataKey="margine" name="Margine" stackId="conto" fill={COLORE_MARGINE} radius={[4, 4, 0, 0]} maxBarSize={36} />
+                <Bar dataKey="forse" name="Forse (ricavo)" stackId="conto" fill={COLORE_FORSE} stroke={BORDO_FORSE} strokeWidth={1} radius={[4, 4, 0, 0]} maxBarSize={36} />
               </BarChart>
             </ResponsiveContainer>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', marginTop: '20px' }}>
-            {torta('Ricavi per centro di ricavo', 'Il centro viene dal gioco venduto, risolto a catalogo.',
-              datiTortaRicavi, mappaColoriRicavo, 'Nessun dato nel periodo selezionato.')}
-
-            {torta(
-              campiPerProvincia ? 'Costi delle partite sui campi, per provincia' : 'Costi delle partite sui campi',
-              campiPerProvincia
-                ? 'Affitto, rinfresco, fornitori e operatori, raggruppati per provincia del campo.'
-                : 'Per centro di costo: affitto, rinfresco, fornitori e operatori delle partite giocate su un campo.',
-              datiTortaCampi,
-              campiPerProvincia ? mappaColoriProvince : mappaColoriCosto,
-              'Nessuna partita su un campo nel periodo selezionato.',
-              { attivo: campiPerProvincia, cambia: setCampiPerProvincia, etichetta: 'Raggruppa per provincia', titolo: 'Al posto del singolo campo, la provincia in cui si trova' }
-            )}
-
-            {torta(
-              noleggiPerGioco ? `Costi dei ${COSTI_NOLEGGI.toLowerCase()}, per gioco` : `Costi dei ${COSTI_NOLEGGI.toLowerCase()}`,
-              noleggiPerGioco
-                ? 'Partite senza campo: quanto costa ogni gioco noleggiato, compensi degli operatori compresi.'
-                : 'Partite senza campo, giocate dal cliente: per sede da cui parte il gioco, con i compensi degli operatori.',
-              datiTortaNoleggi,
-              noleggiPerGioco ? mappaColoriGiochi : mappaColoriSedi,
-              'Nessun noleggio nel periodo selezionato.',
-              { attivo: noleggiPerGioco, cambia: setNoleggiPerGioco, etichetta: 'Raggruppa per gioco', titolo: 'Al posto della sede di partenza, il gioco noleggiato' }
-            )}
-          </div>
+          {tortaModulabile()}
         </div>
       )}
       {/* ===================== PER GIOCO ===================== */}
@@ -1735,11 +1919,19 @@ function Cruscotto({ user }) {
             <h2 style={{ margin: 0 }}>Per gioco <span style={{ fontSize: '0.75rem', fontWeight: 'normal', color: '#777' }}>(valori senza IVA, per data dell'evento)</span></h2>
             <button onClick={esportaPerGioco} style={{ padding: '8px 16px', backgroundColor: '#10b981', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>📊 Esporta Excel</button>
           </div>
+          {partiteTotali > 0 && (
+            <p style={{ margin: '0 0 10px', fontSize: '0.95rem', color: '#334155' }}>
+              {/* Il titolo dice il periodo solo quando e' un anno intero: su un mese o una settimana
+                  l'anno da solo direbbe una cosa falsa, e il periodo scelto si legge nel filtro. */}
+              Partite {meseSel || settimanaAnd ? 'nel periodo' : (annoSel || 'di tutto lo storico')}: <strong>{partiteTotali}</strong>, di cui <strong>{noleggiTotali}</strong> {noleggiTotali === 1 ? 'noleggio' : 'noleggi'} e <strong>{buffetTotali}</strong> con buffet.
+            </p>
+          )}
           <p className="descrizione-pagina">
             Ogni prenotazione è aperta nei giochi che contiene. Una partita con più giochi compare in più gruppi ma resta una partita sola,
             quindi le partite dei gruppi possono sommare più del totale. Campo e rinfresco sono attribuiti al gioco della prenotazione.
             Le righe che non sono giochi — un pernotto, una personalizzazione — stanno in "{SERVIZI_ACCESSORI}": "Non assegnato" resta
-            per le partite a cui manca davvero il gioco, e quelle vanno sistemate.
+            per le partite a cui manca davvero il gioco, e quelle vanno sistemate. Noleggi e buffet si contano a partite, non a righe, e
+            non si escludono fra loro: un noleggio col rinfresco sta in entrambe le colonne, che quindi non sommano alle partite.
           </p>
 
           <div className="filtri-storico" style={{ flexWrap: 'wrap' }}>
@@ -1753,12 +1945,6 @@ function Cruscotto({ user }) {
                 {Object.entries(ETICHETTE_RAGGRUPPAMENTO).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               </select>
             </div>
-            <div className="filtro-group" style={{ flex: '0 1 auto', justifyContent: 'flex-end' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title="Lascia fuori le partite ancora da confermare: i loro numeri sono un'ipotesi">
-                <input type="checkbox" checked={soloConfermate} onChange={(e) => setSoloConfermate(e.target.checked)} />
-                Mostra solo confermate
-              </label>
-            </div>
           </div>
 
           <div className="admin-table-box-full" style={{ marginTop: '20px', overflowX: 'auto' }}>
@@ -1767,6 +1953,8 @@ function Cruscotto({ user }) {
                 <tr style={{ background: '#f5f5f5', borderBottom: '2px solid #ddd' }}>
                   <th style={{ padding: '10px' }}>{ETICHETTE_RAGGRUPPAMENTO[raggruppaPer]}</th>
                   <th style={{ padding: '10px', textAlign: 'right' }}>Partite</th>
+                  <th style={{ padding: '10px', textAlign: 'right' }} title="Partite senza un nostro campo: il gioco parte e il cliente ci gioca dove vuole">di cui noleggi</th>
+                  <th style={{ padding: '10px', textAlign: 'right' }} title="Partite con un rinfresco scelto, anche quando è compreso nel pacchetto">di cui buffet</th>
                   <th style={{ padding: '10px', textAlign: 'right' }}>Ricavo</th>
                   <th style={{ padding: '10px', textAlign: 'right' }}>Costo prev.</th>
                   <th style={{ padding: '10px', textAlign: 'right' }}>Costo cons.</th>
@@ -1776,11 +1964,13 @@ function Cruscotto({ user }) {
               </thead>
               <tbody>
                 {gruppiPerGioco.length === 0
-                  ? <tr><td colSpan="7" style={{ textAlign: 'center', padding: '20px', color: '#666' }}>Nessuna partita nel periodo selezionato.</td></tr>
+                  ? <tr><td colSpan="9" style={{ textAlign: 'center', padding: '20px', color: '#666' }}>Nessuna partita nel periodo selezionato.</td></tr>
                   : gruppiPerGioco.map(v => (
                     <tr key={v.nome} style={{ borderBottom: '1px solid #eee' }}>
                       <td style={{ padding: '10px' }}>{v.nome}</td>
                       <td style={{ padding: '10px', textAlign: 'right' }}>{v.partite}</td>
+                      <td style={{ padding: '10px', textAlign: 'right', color: INK_MUTED }}>{v.noleggi || '—'}</td>
+                      <td style={{ padding: '10px', textAlign: 'right', color: INK_MUTED }}>{v.buffet || '—'}</td>
                       <td style={{ padding: '10px', textAlign: 'right' }}>{formattaEuro(v.ricavo)}</td>
                       <td style={{ padding: '10px', textAlign: 'right', color: '#c62828' }}>{formattaEuro(v.costoPrev)}</td>
                       <td style={{ padding: '10px', textAlign: 'right', color: '#c62828' }}>{formattaEuro(v.costoCons)}</td>
@@ -1793,6 +1983,8 @@ function Cruscotto({ user }) {
                 <tr style={{ borderTop: '2px solid #ddd', background: '#f8fafc', fontWeight: 'bold' }}>
                   <td style={{ padding: '10px' }}>TOTALE</td>
                   <td style={{ padding: '10px', textAlign: 'right' }}>{partiteTotali}</td>
+                  <td style={{ padding: '10px', textAlign: 'right' }}>{noleggiTotali}</td>
+                  <td style={{ padding: '10px', textAlign: 'right' }}>{buffetTotali}</td>
                   <td style={{ padding: '10px', textAlign: 'right' }}>{formattaEuro(totaliPerGioco.ricavo)}</td>
                   <td style={{ padding: '10px', textAlign: 'right', color: '#c62828' }}>{formattaEuro(totaliPerGioco.costoPrev)}</td>
                   <td style={{ padding: '10px', textAlign: 'right', color: '#c62828' }}>{formattaEuro(totaliPerGioco.costoCons)}</td>
@@ -2067,6 +2259,14 @@ function Cruscotto({ user }) {
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title={`Tiene solo i preventivi con destinazione entro ${SOGLIA_VICINI_KM} km di sola andata; quelli senza distanza calcolata restano fuori`}>
                       <input type="checkbox" checked={soloVicini} onChange={(e) => { setSoloVicini(e.target.checked); setMotivoAnn(null); }} />
                       Entro i {SOGLIA_VICINI_KM} km
+                    </label>
+                  </div>
+                )}
+                {!annullatiPren && (
+                  <div className="filtro-group" style={{ flex: '0 1 auto' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: 0, paddingBottom: '9px' }} title="Le offerte con più soluzioni alternative: sfumano tutte insieme, e contarle una per una gonfia il perso">
+                      <input type="checkbox" checked={senzaOpzioniAnn} onChange={(e) => { setSenzaOpzioniAnn(e.target.checked); setMotivoAnn(null); }} />
+                      Rimuovi preventivi con opzioni
                     </label>
                   </div>
                 )}

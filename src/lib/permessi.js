@@ -182,9 +182,9 @@ export const SCHEDE_REGISTRY = {
   },
   costiricavi: {
     schede: [
-      { id: 'cruscotto', label: 'Dettaglio' },
       { id: 'andamento', label: 'Andamento' },
       { id: 'pergioco', label: 'Per gioco' },
+      { id: 'cruscotto', label: 'Dettaglio' },
       { id: 'preventivi', label: 'Preventivi' },
       {
         id: 'annullati',
