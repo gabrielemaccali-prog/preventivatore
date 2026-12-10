@@ -383,10 +383,19 @@ export const generaPassword = (lunghezza = 12) => {
 // La data dell'evento di un preventivo non ha una colonna sua: vive nel testo del periodo stampato
 // sul documento ("dal 12/07/2026 al 12/07/2026"). Si legge di li', e chi non lo trova non inventa.
 // La usano il preventivatore e le statistiche del cruscotto, che devono leggerla allo stesso modo.
+// Le due date si leggono una per una: un preventivo salvato senza la fine ("Dal 05/09/2026 al N/D")
+// ha comunque il suo primo giorno, e prima lo perdeva insieme all'altra. Le due meta' stanno prima e
+// dopo " al ": cosi' "Dal N/D al 05/09/2026" ha una fine e non un inizio.
+const DATA_IT = /(\d{2})\/(\d{2})\/(\d{4})/;
+const isoDaIT = (testo) => { const m = (testo || "").match(DATA_IT); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 export const estraiDateDaPeriodo = (periodo) => {
-  const m = (periodo || "").match(/(\d{2})\/(\d{2})\/(\d{4}).*?(\d{2})\/(\d{2})\/(\d{4})/);
-  if (!m) return { inizio: "", fine: "" };
-  return { inizio: `${m[3]}-${m[2]}-${m[1]}`, fine: `${m[6]}-${m[5]}-${m[4]}` };
+  const testo = periodo || "";
+  const i = testo.search(/\sal\s/i);
+  if (i < 0) {
+    const date = [...testo.matchAll(new RegExp(DATA_IT, 'g'))].map(m => `${m[3]}-${m[2]}-${m[1]}`);
+    return { inizio: date[0] || "", fine: date[1] || "" };
+  }
+  return { inizio: isoDaIT(testo.slice(0, i)), fine: isoDaIT(testo.slice(i)) };
 };
 
 // IBAN: si tiene senza spazi e in maiuscolo, come lo vuole il bonifico. Chi lo scrive lo copia

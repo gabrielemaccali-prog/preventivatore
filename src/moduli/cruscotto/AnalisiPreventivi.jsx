@@ -21,16 +21,22 @@ const fasce = (soglie, unita, ultima) => soglie.map((s, i) => ({
   id: String(i), etichetta: i === 0 ? `fino a ${s}${unita}` : `${soglie[i - 1]}–${s}${unita}`, max: s,
 })).concat([{ id: String(soglie.length), etichetta: ultima || `oltre ${soglie[soglie.length - 1]}${unita}`, max: Infinity }]);
 const inFascia = (elenco, v) => (v == null ? null : elenco.find(f => v <= f.max)?.id ?? null);
+// Con il prezzo concordato il fornitore da' un prezzo tutto compreso, trasporto incluso, e il
+// preventivatore non calcola i km: la distanza non manca per sbaglio, non e' mai stata chiesta.
+const tuttoConcordato = (p) => {
+  const righe = (Array.isArray(p.gonfiabili) ? p.gonfiabili : []).filter(Boolean);
+  return righe.length > 0 && righe.every(g => g.concordato);
+};
 
 const DIVISIONI = (kmDi) => {
-  const km = fasce([30, 80, 200], ' km');
+  const km = fasce([30, 80, 200], ' km').concat([{ id: 'conc', etichetta: 'prezzo concordato: km non calcolati', max: -Infinity }]);
   const euro = [{ id: '0', etichetta: 'fino a €500', max: 500 }, { id: '1', etichetta: '€500–1.000', max: 1000 }, { id: '2', etichetta: '€1.000–2.000', max: 2000 }, { id: '3', etichetta: 'oltre €2.000', max: Infinity }];
   const anticipo = fasce([14, 45, 90], ' giorni');
   const giochi = [{ id: '1', etichetta: '1 gioco', max: 1 }, { id: '2', etichetta: '2 giochi', max: 2 }, { id: '3', etichetta: '3 o più giochi', max: Infinity }];
   return [
-    { id: 'km', titolo: 'Distanza', sotto: 'km di sola andata fino alla destinazione', elenco: km, fascia: (p) => inFascia(km, kmDi(p)) },
+    { id: 'km', titolo: 'Distanza', sotto: 'km di sola andata fino alla destinazione', elenco: km, mancante: 'km non calcolati', fascia: (p) => { const v = kmDi(p); return v == null && tuttoConcordato(p) ? 'conc' : inFascia(km, v); } },
     { id: 'valore', titolo: 'Importo', sotto: 'il totale di vendita del preventivo', elenco: euro, fascia: (p) => inFascia(euro, parseFloat(p.totaleVendita) || 0) },
-    { id: 'anticipo', titolo: 'Anticipo', sotto: 'giorni fra l\'emissione e l\'evento', elenco: anticipo, fascia: (p) => { const g = giorniDiAnticipo(p); return g == null ? null : inFascia(anticipo, Math.max(0, g)); } },
+    { id: 'anticipo', titolo: 'Anticipo', sotto: 'giorni fra l\'emissione e l\'evento', elenco: anticipo, mancante: 'data dell\'evento non scritta', fascia: (p) => { const g = giorniDiAnticipo(p); return g == null ? null : inFascia(anticipo, Math.max(0, g)); } },
     { id: 'giochi', titolo: 'Giochi nel preventivo', sotto: 'quanti giochi propone', elenco: giochi, fascia: (p) => inFascia(giochi, quantiGiochi(p) || null) },
     { id: 'opzioni', titolo: 'Formula', sotto: 'una proposta sola o più soluzioni fra cui scegliere', elenco: [{ id: 'no', etichetta: 'Proposta singola' }, { id: 'si', etichetta: 'Con opzioni' }], fascia: (p) => (p.mostraComeOpzioni ? 'si' : 'no') },
   ];
@@ -79,7 +85,7 @@ export default function AnalisiPreventivi({ preventivi, esitoDi, kmDi, sogliaKm,
       const senzaDato = [];
       righe.forEach(p => { const f = d.fascia(p); (f != null && gruppi[f] ? gruppi[f] : senzaDato).push(p); });
       const fasceConDati = d.elenco.map(f => ({ ...f, ...conta(gruppi[f.id]) })).filter(f => f.n > 0);
-      if (senzaDato.length) fasceConDati.push({ id: 'nd', etichetta: 'dato mancante', ...conta(senzaDato) });
+      if (senzaDato.length) fasceConDati.push({ id: 'nd', etichetta: d.mancante || 'dato mancante', ...conta(senzaDato) });
       return { ...d, fasce: fasceConDati };
     });
     return { totale: conta(righe), divisioni };
