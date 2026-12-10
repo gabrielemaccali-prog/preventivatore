@@ -9,6 +9,7 @@ import { giornatePerAndamento, andamentoSettimanale, settimaneAndamento, nonInBa
 import { movimentiNonContabilizzati, contabilizzatoDi, eIncassoPos, eVersamentoContanti, naturaEntrata, mittenteDi, causaleEntrataDi, versamentoManualeDa, trasferimentiDoppi, elaboraAlbatros, ePrelievo, principaleDi, usciteDaImportare, dataCompetenza, saldoAllInizio, spesaDaMovimento, spesaManualeDa, categoriaProposta, eOnereBancario, chiaveControparte } from './banca.js';
 import { giornataDaProporre, giornateNonChiuse } from './calcolo.js';
 import { espandiRighe, composizioneDaCopiare, voceComposta, sommaComponenti, totaleRiga, sommaRighe } from './calcolo.js';
+import { leggiCorrispettivi, confrontoCorrispettivi, giornataCorrispettivo, leggiSumup } from './registratore.js';
 import { missioneAperta, missioneScaduta, confrontaMissioni, campiCambioStato, statoDopoAttivita, avanzamento, attivitaScaduta } from './regoleMissioni.js';
 
 const r2t = (n) => Math.round(n * 100) / 100;
@@ -434,6 +435,65 @@ verifica('proposta: una giornata iniziata e aperta vince sempre', '2026-12-03', 
 verifica('proposta: un giorno dimenticato a metà settimana', '2026-12-02', giornataDaProporre('2026-12-06', settimanaChiusa.filter(c => c.data !== '2026-12-02').concat(chiuso('2026-12-05'))));
 verifica('proposta: oltre la settimana non conta', '2026-12-06', giornataDaProporre('2026-12-06', [...settimanaChiusa, chiuso('2026-12-05'), { data: '2026-11-20', chiusa_il: null }]));
 verifica('non chiuse: i giorni senza chiusura della settimana', 2, giornateNonChiuse('2026-12-06', settimanaChiusa.filter(c => c.data !== '2026-12-02')).length);
+
+// ---------- corrispettivi del registratore ----------
+const csv = [
+  "Id invio;Matricola dispositivo;Data e ora rilevazione;Data e ora trasmissione;Ammontare delle vendite (totale in euro);Imponibile vendite (totale in euro);Imposta vendite (totale in euro);Periodo di inattivita' da;Periodo di inattivita' a",
+  "'1';'M';01/12/2026 23:37:42;01/12/2026 23:37:54;000000000117,54;000000000117,54;000000000025,86;;",
+  "'2';'M';23/11/2026 15:37:19;23/11/2026 15:37:23;000000000000,00;000000000000,00;000000000000,00;22/11/2026 00:00:00;22/11/2026 23:59:59",
+  "'3';'M';09/10/2026 00:26:57;09/10/2026 00:27:01;000000000036,23;000000000036,23;000000000007,97;;",
+  "'4';'M';08/10/2026 23:59:59;09/10/2026 00:20:38;000000000106,39;000000000106,39;000000000023,41;08/10/2026 00:00:00;08/10/2026 23:59:59",
+  "'5';'M';02/10/2026 10:20:35;02/10/2026 10:20:39;000000000000,00;000000000000,00;000000000000,00;;",
+].join('\r\n');
+const letti = leggiCorrispettivi(csv);
+verifica('corrispettivi: le prove a zero restano fuori', 1, letti.prove);
+verifica('corrispettivi: id senza apici', '1', letti.invii[0].id_invio);
+verifica('corrispettivi: importo dal formato con zeri', 117.54, letti.invii[0].ammontare);
+verifica('corrispettivi: inattività va al giorno inattivo', '2026-11-22', letti.invii[1].data);
+verifica('corrispettivi: chiusura dopo mezzanotte va al giorno prima', '2026-10-08', letti.invii[2].data);
+verifica('corrispettivi: chiusura automatica a fine giornata', '2026-10-08', giornataCorrispettivo({ rilevato_il: '2026-10-08T23:59:59', inattivo_da: '2026-10-08T00:00:00' }));
+let csvSbagliato = null; try { leggiCorrispettivi('a;b;c'); } catch (e) { csvSbagliato = 'errore'; }
+verifica('corrispettivi: un altro file si rifiuta', 'errore', csvSbagliato);
+const copertura = { dal: '2026-10-01', al: '2026-12-01' };
+const confronto = confrontoCorrispettivi({
+  corrispettivi: letti.invii, copertura,
+  chiusure: [
+    { id: 1, data: '2026-12-01', chiusa_il: 'x', pos: 100, contanti: 43.4 },
+    { id: 2, data: '2026-10-08', chiusa_il: 'x', pos: 100, contanti: 20 },
+    { id: 3, data: '2026-11-30', chiusa_il: 'x', pos: 50, contanti: 0 },
+    { id: 4, data: '2026-12-05', chiusa_il: 'x', pos: 50, contanti: 0 },
+  ],
+  righe: [{ chiusura_id: 1, quantita: 1, prezzo: 143.4 }, { chiusura_id: 2, quantita: 1, prezzo: 174 }],
+  acconti: [],
+});
+const esitoDi = (d) => confronto.find(g => g.data === d);
+verifica('confronto: tutto torna', 'ok', esitoDi('2026-12-01').esito);
+verifica('confronto: due invii nella stessa giornata si sommano', 174, esitoDi('2026-10-08').corrispettivo);
+verifica('confronto: incassato diverso dal registratore', 'differenza', esitoDi('2026-10-08').esito);
+verifica('confronto: differenza sull incassato', -54, esitoDi('2026-10-08').diffIncassato);
+verifica('confronto: registratore inattivo, centro chiuso da segnare', 'da-segnare', esitoDi('2026-11-22').esito);
+verifica('confronto: incasso senza corrispettivo', 'manca-rt', esitoDi('2026-11-30').esito);
+verifica('confronto: fuori dai CSV caricati', 'non-caricato', esitoDi('2026-12-05').esito);
+verifica('confronto: dal più recente', '2026-12-05', confronto[0].data);
+verifica('confronto: centro chiuso e registratore inattivo', 'centro-chiuso', confrontoCorrispettivi({ corrispettivi: [letti.invii[1]], copertura, chiusure: [{ id: 9, data: '2026-11-22', chiusa_il: 'x', centro_chiuso: true }], righe: [], acconti: [] })[0].esito);
+verifica('confronto: venduto senza giornata nell app', 'manca-app', confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [], righe: [], acconti: [] })[0].esito);
+
+// ---------- SumUp ----------
+const sumupCsv = 'Conto;Timestamp;Direzione;Riferimento;Tipo transazione;Stato;Circuito carta;Ultime 4 cifre carta;Finanziamento carta;Metodo di pagamento;Modalità di inserimento;Codice di autenticazione;Descrizione;Valuta;Importo;Importo commissione;ID versamento\n'
+  + ';2026-12-01 21:40:00;CREDIT;T1;Pagamento;Completata;VISA;;;POS;;;1 x Importo personalizzato;EUR;100.00;1.95;SUMUP P1\n'
+  + ';2026-12-02 00:13:00;CREDIT;T2;Pagamento;Completata;VISA;;;POS;;;1 x Importo personalizzato;EUR;5.00;0.10;SUMUP P1\n'
+  + ';2026-12-01 22:00:00;CREDIT;T3;Pagamento;Fallita;VISA;;;POS;;;x;EUR;9.00;0;\n';
+const su = leggiSumup(sumupCsv);
+verifica('sumup: le non completate restano fuori', 1, su.escluse);
+verifica('sumup: dopo mezzanotte va alla giornata prima', '2026-12-01', su.transazioni[1].data);
+verifica('sumup: commissione', 1.95, su.transazioni[0].commissione);
+const conSumup = (pos) => confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [{ id: 1, data: '2026-12-01', chiusa_il: 'x', pos, contanti: 143.4 - pos }],
+  righe: [{ chiusura_id: 1, quantita: 1, prezzo: 143.4 }], acconti: [], sumup: su.transazioni, coperturaSumup: { dal: '2026-12-01', al: '2026-12-01' } })[0];
+verifica('sumup: POS uguale, torna', 'ok', conSumup(105).esito);
+verifica('sumup: POS diverso da SumUp, non torna', 'differenza', conSumup(90).esito);
+verifica('sumup: differenza del POS', -15, conSumup(90).diffPos);
+let sumupSbagliato = null; try { leggiSumup('a;b'); } catch (e) { sumupSbagliato = 'errore'; }
+verifica('sumup: un altro file si rifiuta', 'errore', sumupSbagliato);
 
 const falliti = esiti.filter(e => !e.ok);
 esiti.forEach(e => console.log(`${e.ok ? 'ok  ' : 'NO  '} ${e.caso}${e.ok ? '' : ` — atteso ${e.atteso}, ottenuto ${e.ottenuto}`}`));

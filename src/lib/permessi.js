@@ -84,6 +84,7 @@ export const SCHEDE_REGISTRY = {
           { id: 'cruscotto_incassi', label: 'Incassi' },
           { id: 'cruscotto_spese', label: 'Spese' },
           { id: 'cruscotto_elenco', label: 'Tutte le spese' },
+          { id: 'cruscotto_corrispettivi', label: 'Corrispettivi (registratore di cassa)' },
           { id: 'cruscotto_configuratore', label: 'Configuratore (categorie spese)' },
         ],
       },

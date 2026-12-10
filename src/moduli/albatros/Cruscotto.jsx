@@ -5,6 +5,7 @@ import Incassi from './Incassi'
 import CruscottoSpese from './CruscottoSpese'
 import Configuratore from './Configuratore'
 import Spese from './Spese'
+import Corrispettivi from './Corrispettivi'
 
 // ============================================================
 // Il Cruscotto di Albatros (era la scheda Incassi): gli incassi per categoria del listino, le
@@ -18,6 +19,7 @@ const VISTE = [
   { id: 'incassi', label: 'Incassi', icona: 'indicatori', permesso: 'cruscotto_incassi' },
   { id: 'spese', label: 'Spese', icona: 'spese', permesso: 'cruscotto_spese' },
   { id: 'elenco', label: 'Tutte le spese', icona: 'tabella', permesso: 'cruscotto_elenco' },
+  { id: 'corrispettivi', label: 'Corrispettivi', icona: 'tabella', permesso: 'cruscotto_corrispettivi' },
   { id: 'configuratore', label: 'Configuratore', icona: 'configuratore', permesso: 'cruscotto_configuratore' },
 ];
 
@@ -38,6 +40,7 @@ function Cruscotto(props) {
       )}
       {vista === 'incassi' && <Incassi {...props} />}
       {vista === 'spese' && <CruscottoSpese {...props} />}
+      {vista === 'corrispettivi' && <Corrispettivi {...props} />}
       {vista === 'elenco' && <Spese key="tutte" {...props} modulo="tutte" />}
       {/* Come in BFM: chi vede il Configuratore può anche modificarlo. */}
       {vista === 'configuratore' && <Configuratore {...props} puoCorreggere solo="spesa" />}
