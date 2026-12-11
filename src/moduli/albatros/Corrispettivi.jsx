@@ -9,26 +9,32 @@ import { scaricaExcel } from '../../lib/excel'
 
 // ============================================================
 // Cruscotto > Corrispettivi: quello che il registratore di cassa ha trasmesso all'Agenzia delle
-// Entrate, giorno per giorno, contro il battuto (le voci) e l'incassato (POS, contanti e acconti
-// confermati) delle giornate dell'app. Il CSV si scarica da Fatture e Corrispettivi e si carica
-// qui: si salva, e ricaricarlo non duplica (la chiave è l'Id invio). Lo carica chi vede la vista.
-// Gli acconti contano nella giornata dell'evento, come lo scontrino. Le regole in registratore.js.
+// Entrate, il POS scritto nelle giornate dell'app e i pagamenti SumUp, giorno per giorno: devono
+// coincidere. Il CSV si scarica da Fatture e Corrispettivi, il report da SumUp, e si caricano qui:
+// si salvano, e ricaricarli non duplica. Lo carica chi vede la vista. Le regole in registratore.js.
 // ============================================================
 
 const ESITI = {
   ok: { testo: 'Torna', classe: 'chiusa' },
   differenza: { testo: 'Non torna', classe: 'oltre' },
-  'manca-app': { testo: "Manca nell'app", classe: 'oltre', spiega: "Il registratore ha venduto, ma nell'app la giornata non ha voci né incasso." },
-  'manca-rt': { testo: 'Manca il corrispettivo', classe: 'oltre', spiega: "Nell'app c'è un incasso, ma il registratore non ha trasmesso niente per questa giornata." },
-  aperta: { testo: 'Giornata non chiusa', classe: 'aperta', spiega: "La giornata nell'app non è ancora chiusa: l'incassato non c'è." },
+  contanti: { testo: 'Contanti al registratore', classe: 'da-specificare', spiega: 'POS e SumUp coincidono: quello che il registratore ha in più sono contanti battuti allo scontrino.' },
+  'correggi-pos': { testo: "Correggi il POS nell'app", classe: 'da-specificare', spiega: "Registratore e SumUp coincidono: va corretto solo il POS scritto nella giornata dell'app." },
+  'manca-app': { testo: "Manca nell'app", classe: 'oltre', spiega: "Il registratore o SumUp hanno incassato, ma nell'app la giornata non c'è." },
+  'manca-rt': { testo: 'Manca il corrispettivo', classe: 'oltre', spiega: "Nella giornata c'è un POS, ma il registratore non ha trasmesso niente." },
+  aperta: { testo: 'Giornata non chiusa', classe: 'aperta', spiega: "La giornata nell'app non è ancora chiusa: il POS non c'è." },
   'centro-chiuso': { testo: 'Centro chiuso', classe: '' },
-  'da-segnare': { testo: 'Segna Centro chiuso', classe: 'da-specificare', spiega: "Il registratore non ha lavorato: nell'app segna la giornata come Centro chiuso." },
   'non-caricato': { testo: 'CSV non caricato', classe: '', spiega: 'Questa giornata è fuori dalle date dei CSV caricati.' },
 };
-const DA_GUARDARE = new Set(['differenza', 'manca-app', 'manca-rt', 'aperta', 'da-segnare']);
+const DA_GUARDARE = new Set(['differenza', 'contanti', 'correggi-pos', 'manca-app', 'manca-rt', 'aperta']);
 const giornoSettimana = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'short' });
 const differenza = (d) => (d == null ? '—' : d === 0 ? '0' : `${d > 0 ? '+' : '−'}${euro(Math.abs(d))}`);
-const stileDifferenza = (d) => (d != null && Math.abs(d) > TOLLERANZA_CORRISPETTIVI ? { color: '#b91c1c', fontWeight: 600 } : { color: '#64748b' });
+// Sotto il Δ, in grigio, quello che si è spostato a cavallo della mezzanotte e si compensa col giorno accanto.
+const Mezzanotte = ({ d }) => (d ? <div style={{ color: '#64748b', fontWeight: 400, fontSize: '0.72rem' }} title="Spostato a cavallo della mezzanotte: si compensa col giorno accanto, non è nel Δ">☾ {differenza(d)}</div> : null);
+// I Δ si leggono dal registratore: registratore − POS, registratore − SumUp (nel calcolo sono al contrario).
+// Positivo (il registratore ha di più) in arancio, negativo (ha di meno) in blu.
+const dalRegistratore = (d) => (d == null ? null : r2(0 - d));
+const stileDifferenza = (d) => (d == null || Math.abs(d) <= TOLLERANZA_CORRISPETTIVI ? { color: '#64748b' }
+  : { color: d > 0 ? '#c2410c' : '#1d4ed8', fontWeight: 600 });
 
 // I due file che si caricano qui, riconosciuti dall'intestazione: il CSV dei corrispettivi
 // dell'Agenzia (Windows-1252) e il transactions report di SumUp (UTF-8). Per ognuno la tabella e la
@@ -139,7 +145,7 @@ function CaricaCorrispettivi({ user, onCaricati }) {
 
 function Corrispettivi({ user }) {
   const [periodo, setPeriodo] = useState(periodoIniziale);
-  const [dati, setDati] = useState({ corrispettivi: [], chiusure: [], righe: [], acconti: [], copertura: null, sumup: [], coperturaSumup: null });
+  const [dati, setDati] = useState({ corrispettivi: [], chiusure: [], copertura: null, sumup: [], coperturaSumup: null });
   const [mancaSumup, setMancaSumup] = useState(false);
   const [mancaTabella, setMancaTabella] = useState(null);
   const [soloDaGuardare, setSoloDaGuardare] = useState(false);
@@ -156,18 +162,14 @@ function Corrispettivi({ user }) {
       supabase.from('albatros_corrispettivi').select('data').order('data', { ascending: false }).limit(1),
     ]);
     const { data: chiusure } = await leggiTutte(() => supabase.from('albatros_chiusure').select('*').gte('data', da).lte('data', al).order('id'));
-    const { data: righe } = chiusure?.length
-      ? await leggiTutte(() => supabase.from('albatros_righe').select('*').in('chiusura_id', chiusure.map(c => c.id)).order('id'))
-      : { data: [] };
     // I pagamenti SumUp, se la tabella c'è (sql/albatros_sumup.sql), con le date coperte dai report.
-    const { data: sumup, error: erroreSumup } = await leggiTutte(() => supabase.from('albatros_sumup').select('data, importo, commissione').gte('data', da).lte('data', al).order('riferimento'));
+    const { data: sumup, error: erroreSumup } = await leggiTutte(() => supabase.from('albatros_sumup').select('data, eseguito_il, importo, commissione').gte('data', da).lte('data', al).order('riferimento'));
     setMancaSumup(!!erroreSumup);
     const [{ data: primoSumup }, { data: ultimoSumup }] = erroreSumup ? [{}, {}] : await Promise.all([
       supabase.from('albatros_sumup').select('data').order('data').limit(1),
       supabase.from('albatros_sumup').select('data').order('data', { ascending: false }).limit(1),
     ]);
-    const { data: acconti } = await supabase.from('albatros_acconti').select('*').gte('data_riferimento', da).lte('data_riferimento', al).eq('stato', 'confermato');
-    setDati({ corrispettivi: corrispettivi || [], chiusure: chiusure || [], righe: righe || [], acconti: acconti || [],
+    setDati({ corrispettivi: corrispettivi || [], chiusure: chiusure || [],
       copertura: primo?.[0] ? { dal: primo[0].data, al: ultimo[0].data } : null,
       sumup: sumup || [], coperturaSumup: primoSumup?.[0] ? { dal: primoSumup[0].data, al: ultimoSumup[0].data } : null });
   };
@@ -175,24 +177,19 @@ function Corrispettivi({ user }) {
   useEffect(() => { carica(); }, [da, al]);
 
   const giorni = useMemo(() => confrontoCorrispettivi(dati), [dati]);
+  // I totali sulle sole giornate in cui ci sono tutti e due i numeri da confrontare.
   const totali = useMemo(() => {
-    const confrontabili = giorni.filter(g => g.corrispettivo != null && g.incassato != null);
+    const conPos = giorni.filter(g => g.diffPos != null);
+    const conSumup = giorni.filter(g => g.diffSumup != null);
+    const somma = (lista, campo) => r2(lista.reduce((t, g) => t + g[campo], 0));
     return {
-      registratore: r2(giorni.reduce((t, g) => t + (g.corrispettivo || 0), 0)),
-      battuto: r2(confrontabili.reduce((t, g) => t + g.battuto, 0)),
-      incassato: r2(confrontabili.reduce((t, g) => t + g.incassato, 0)),
-      registratoreConfrontabile: r2(confrontabili.reduce((t, g) => t + g.corrispettivo, 0)),
+      registratore: r2(giorni.reduce((t, g) => t + (g.registratore || 0), 0)),
+      pos: somma(conPos, 'pos'), diffPos: somma(conPos, 'diffPos'), giorniPos: conPos.length,
+      sumup: somma(conSumup, 'sumup'), diffSumup: somma(conSumup, 'diffSumup'), giorniSumup: conSumup.length,
       daGuardare: giorni.filter(g => DA_GUARDARE.has(g.esito)).length,
-      confrontabili: confrontabili.length,
     };
   }, [giorni]);
   const visibili = soloDaGuardare ? giorni.filter(g => DA_GUARDARE.has(g.esito)) : giorni;
-  // POS, contanti e acconti di una giornata chiusa: gli acconti sono quello che resta dell'incassato.
-  const pos = (g) => (g.incassato == null ? null : r2(g.chiusura.pos));
-  const contanti = (g) => (g.incassato == null ? null : r2(g.chiusura.contanti));
-  const acconti = (g) => (g.incassato == null ? null : r2(g.incassato - pos(g) - contanti(g)));
-  // La colonna degli acconti solo se nel periodo ce n'è almeno uno.
-  const conAcconti = visibili.some(g => acconti(g) > 0);
   // La colonna SumUp quando ci sono report caricati per il periodo.
   const conSumup = visibili.some(g => g.sumup != null);
   const importoO = (n) => (n == null ? '—' : euro(n));
@@ -204,19 +201,22 @@ function Corrispettivi({ user }) {
     const giornate = [...visibili].reverse().map(g => ({
       Giorno: giornoSettimana(g.data),
       Data: formattaDataGGMMAAAA(g.data),
-      'Registratore (IVA compresa)': vuotoO(g.corrispettivo),
+      'Registratore (IVA compresa)': vuotoO(g.registratore),
       Imponibile: g.invii.length ? r2(g.invii.reduce((t, i) => t + Number(i.ammontare), 0)) : null,
       IVA: g.invii.length ? r2(g.invii.reduce((t, i) => t + Number(i.imposta), 0)) : null,
-      Battuto: g.chiusura ? r2(g.battuto) : null,
-      'Diff. battuto': g.chiusura ? vuotoO(g.diffBattuto) : null,
-      POS: vuotoO(pos(g)),
+      POS: vuotoO(g.pos),
+      'Registratore − POS': vuotoO(dalRegistratore(g.diffPos)),
+      'Registratore − POS spostato a mezzanotte': dalRegistratore(g.mezzanottePos) || null,
+      'POS da correggere nell\'app': g.correzionePos || null,
       SumUp: vuotoO(g.sumup),
-      'Diff. POS − SumUp': vuotoO(g.diffPos),
-      'Commissioni SumUp': g.sumup == null ? null : r2(g.commissioni || 0),
-      Contanti: vuotoO(contanti(g)),
-      Acconti: vuotoO(acconti(g)),
-      Incassato: vuotoO(g.incassato),
-      'Diff. incassato': vuotoO(g.diffIncassato),
+      'Registratore − SumUp': vuotoO(dalRegistratore(g.diffSumup)),
+      'Registratore − SumUp spostato a mezzanotte': dalRegistratore(g.mezzanotteSumup) || null,
+      'Commissioni SumUp': g.sumup == null ? null : r2(g.commissioni),
+      'SumUp dopo mezzanotte (della serata prima)': g.sumup == null ? null : r2(g.notte),
+      'SumUp dopo mezzanotte del giorno dopo (di questa serata)': g.sumup == null ? null : r2(g.notteDopo),
+      'SumUp per serata': vuotoO(g.posAtteso),
+      'Registratore per serata': vuotoO(g.registratoreSerata),
+      'Contanti battuti al registratore': g.contantiBattuti || null,
       Esito: ESITI[g.esito].testo,
     }));
     const invii = [...visibili].reverse().flatMap(g => g.invii.map(i => ({
@@ -251,14 +251,14 @@ function Corrispettivi({ user }) {
         </div>
         <div className="albatros-cifre">
           <div className="albatros-cifra-saldo"><span>Registratore {dicituraPeriodo(periodo, 'del')}</span><strong>{euro(totali.registratore)}</strong><small>corrispettivi, IVA compresa</small></div>
-          <div><span>Battuto nell'app</span><strong>{euro(totali.battuto)}</strong><small style={stileDifferenza(r2(totali.battuto - totali.registratoreConfrontabile))}>{differenza(r2(totali.battuto - totali.registratoreConfrontabile))} sul registratore</small></div>
-          <div><span>Incassato nell'app</span><strong>{euro(totali.incassato)}</strong><small style={stileDifferenza(r2(totali.incassato - totali.registratoreConfrontabile))}>{differenza(r2(totali.incassato - totali.registratoreConfrontabile))} sul registratore</small></div>
+          <div><span>POS nell'app</span><strong>{euro(totali.pos)}</strong><small style={stileDifferenza(dalRegistratore(totali.diffPos))}>registratore − POS: {differenza(dalRegistratore(totali.diffPos))}</small></div>
+          {dati.coperturaSumup && <div><span>SumUp</span><strong>{euro(totali.sumup)}</strong><small style={stileDifferenza(dalRegistratore(totali.diffSumup))}>registratore − SumUp: {differenza(dalRegistratore(totali.diffSumup))}</small></div>}
           <div><span>Giornate da guardare</span><strong style={totali.daGuardare ? { color: '#b91c1c' } : undefined}>{totali.daGuardare}</strong><small>su {giorni.length} nel periodo</small></div>
         </div>
         <p className="albatros-nota" style={{ marginTop: '8px' }}>
-          Battuto e incassato sommano solo le {totali.confrontabili} giornate chiuse che hanno anche il corrispettivo. Una giornata torna se battuto e incassato sono entro {euro(TOLLERANZA_CORRISPETTIVI)} dal registratore.
+          Registratore, POS scritto nella giornata e SumUp devono coincidere{TOLLERANZA_CORRISPETTIVI ? <> (entro {euro(TOLLERANZA_CORRISPETTIVI)})</> : <> al centesimo</>}: se uno dei due si scosta dal registratore, la giornata è da guardare. Registratore e SumUp stanno alla data contabile, il POS dell'app alla serata: quello pagato con SumUp dopo mezzanotte nell'app è della serata prima, e se lo scostamento è solo quello la giornata torna (☾). I Δ sono registratore − POS e registratore − SumUp: in arancio se il registratore ha di più, in blu se ha di meno. Le differenze nei riquadri sommano solo le giornate che hanno tutti e due i numeri ({totali.giorniPos} col POS{dati.coperturaSumup ? `, ${totali.giorniSumup} con SumUp` : ''}).
           {dati.copertura && <> Corrispettivi caricati: giornate dal {formattaDataGGMMAAAA(dati.copertura.dal)} al {formattaDataGGMMAAAA(dati.copertura.al)}.</>}
-          {dati.coperturaSumup && <> SumUp caricato: dal {formattaDataGGMMAAAA(dati.coperturaSumup.dal)} al {formattaDataGGMMAAAA(dati.coperturaSumup.al)}; se il POS di una giornata è diverso da SumUp, la giornata non torna.</>}
+          {dati.coperturaSumup && <> SumUp caricato: dal {formattaDataGGMMAAAA(dati.coperturaSumup.dal)} al {formattaDataGGMMAAAA(dati.coperturaSumup.al)}.</>}
         </p>
 
         <label className="albatros-nota" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '8px', cursor: 'pointer' }}>
@@ -271,7 +271,7 @@ function Corrispettivi({ user }) {
           <div style={{ overflowX: 'auto', marginTop: '10px' }}>
             <table className="albatros-tabella tabella-schede">
               <thead>
-                <tr><th>Giornata</th><th className="num">Registratore</th><th className="num">Battuto</th><th className="num">Diff.</th><th className="num">POS</th>{conSumup && <th className="num" title="I pagamenti del report SumUp, e la differenza col POS scritto nella giornata">SumUp</th>}<th className="num">Contanti</th>{conAcconti && <th className="num">Acconti</th>}<th className="num">Incassato</th><th className="num">Diff.</th><th>Esito</th></tr>
+                <tr><th>Giornata</th><th className="num">Registratore</th><th className="num" title="Il POS scritto nella giornata dell'app">POS</th><th className="num" title="Registratore meno POS: in arancio se il registratore ha di più, in blu se ha di meno">Δ POS</th>{conSumup && <><th className="num" title="I pagamenti del report SumUp">SumUp</th><th className="num" title="Registratore meno SumUp: in arancio se il registratore ha di più, in blu se ha di meno">Δ SumUp</th></>}<th className="num" title="Di quanto va cambiato il POS scritto nella giornata dell'app">POS da correggere</th><th>Esito</th></tr>
               </thead>
               <tbody>
                 {visibili.map(g => {
@@ -280,30 +280,33 @@ function Corrispettivi({ user }) {
                   return [
                     <tr key={g.data} onClick={() => setAperta(dettaglio ? null : g.data)} style={{ cursor: 'pointer' }}>
                       <td className="sk-titolo"><strong>{formattaDataGGMMAAAA(g.data)}</strong> <span className="albatros-tenue">{giornoSettimana(g.data)}</span></td>
-                      <td className="num sk-mezzo" data-etichetta="Registratore">{g.corrispettivo == null ? '—' : euro(g.corrispettivo)}</td>
-                      <td className="num sk-mezzo" data-etichetta="Battuto">{g.chiusura ? euro(g.battuto) : '—'}</td>
-                      <td className="num sk-mezzo" data-etichetta="Diff. battuto" style={stileDifferenza(g.diffBattuto)}>{differenza(g.chiusura ? g.diffBattuto : null)}</td>
-                      <td className="num sk-mezzo" data-etichetta="POS">{importoO(pos(g))}</td>
-                      {conSumup && (
-                        <td className="num sk-mezzo" data-etichetta="SumUp">
-                          {importoO(g.sumup)}
-                          {g.diffPos != null && Math.abs(g.diffPos) > TOLLERANZA_CORRISPETTIVI && <div style={{ ...stileDifferenza(g.diffPos), fontSize: '0.75rem' }} title="POS scritto nella giornata meno SumUp">POS {differenza(g.diffPos)}</div>}
-                        </td>
-                      )}
-                      <td className="num sk-mezzo" data-etichetta="Contanti">{importoO(contanti(g))}</td>
-                      {conAcconti && <td className="num sk-mezzo" data-etichetta="Acconti">{acconti(g) ? euro(acconti(g)) : '—'}</td>}
-                      <td className="num sk-mezzo" data-etichetta="Incassato">{g.incassato == null ? '—' : euro(g.incassato)}</td>
-                      <td className="num sk-mezzo" data-etichetta="Diff. incassato" style={stileDifferenza(g.diffIncassato)}>{differenza(g.diffIncassato)}</td>
+                      <td className="num sk-mezzo" data-etichetta="Registratore">{importoO(g.registratore)}</td>
+                      <td className="num sk-mezzo" data-etichetta="POS">{importoO(g.pos)}</td>
+                      <td className="num sk-mezzo" data-etichetta="Δ POS" style={stileDifferenza(dalRegistratore(g.diffPos))}>{differenza(dalRegistratore(g.diffPos))}<Mezzanotte d={dalRegistratore(g.mezzanottePos)} /></td>
+                      {conSumup && <>
+                        <td className="num sk-mezzo" data-etichetta="SumUp">{importoO(g.sumup)}</td>
+                        <td className="num sk-mezzo" data-etichetta="Δ SumUp" style={stileDifferenza(dalRegistratore(g.diffSumup))}>{differenza(dalRegistratore(g.diffSumup))}<Mezzanotte d={dalRegistratore(g.mezzanotteSumup)} /></td>
+                      </>}
+                      <td className="num sk-mezzo" data-etichetta="POS da correggere">{g.correzionePos ? <span className="albatros-badge mini da-specificare" title={`Da ${euro(g.pos)} a ${euro(g.obiettivoPos)}`}>{differenza(g.correzionePos)}</span> : <span className="albatros-tenue">—</span>}</td>
                       <td className="sk-mezzo" data-etichetta="Esito"><span className={`albatros-badge mini ${e.classe}`} title={e.spiega}>{e.testo}</span></td>
                     </tr>,
                     dettaglio && (
                       <tr key={`${g.data}-d`} style={{ cursor: 'default' }}>
-                        <td colSpan={9 + (conAcconti ? 1 : 0) + (conSumup ? 1 : 0)} style={{ background: '#f8fafc', fontSize: '0.84rem' }}>
-                          {e.spiega && <div style={{ marginBottom: '4px' }}>{e.spiega}</div>}
+                        <td colSpan={6 + (conSumup ? 2 : 0)} style={{ background: '#f8fafc', fontSize: '0.84rem' }}>
+                          {e.spiega && <div style={{ marginBottom: '4px' }}>{e.spiega}{g.esito === 'correggi-pos' && <> Da {euro(g.pos)} a <strong>{euro(g.obiettivoPos)}</strong>.</>}{g.esito === 'contanti' && <> Contanti battuti: <strong>{euro(g.contantiBattuti)}</strong>, su {euro(g.chiusura.contanti)} di contanti dichiarati.</>}
+                          {g.esito === 'differenza' && g.contantiBattuti > 0 && <> POS e SumUp coincidono, ma il registratore ha {euro(g.contantiBattuti)} in più: più dei contanti dichiarati ({euro(g.chiusura.contanti)}).</>}</div>}
+                          {(g.notte > 0 || g.notteDopo > 0 || g.registratoreSerata !== g.registratore) && (
+                            <div style={{ marginBottom: '4px' }}>
+                              ☾ Dopo mezzanotte (data contabile del giorno dopo, nell'app nella serata prima):
+                              {g.notteDopo > 0 && <> questa serata comprende <strong>{euro(g.notteDopo)}</strong> pagati con SumUp dopo mezzanotte, che registratore e SumUp hanno al giorno dopo.</>}
+                              {g.notte > 0 && <> {euro(g.notte)} pagati con SumUp fra mezzanotte e le 5 di questo giorno sono della serata prima.</>}
+                              {g.registratoreSerata != null && g.registratoreSerata !== g.registratore && <> Registratore per serata, con le chiusure fatte fra mezzanotte e le 5: <strong>{euro(g.registratoreSerata)}</strong>.</>}
+                              {g.posAtteso != null && <> SumUp per serata: <strong>{euro(g.posAtteso)}</strong>.</>}
+                            </div>
+                          )}
                           {g.sumup != null && (
                             <div style={{ marginBottom: '4px' }}>
                               SumUp: {g.transazioni} {g.transazioni === 1 ? 'pagamento' : 'pagamenti'} per {euro(g.sumup)}{g.commissioni ? <span className="albatros-tenue"> · commissioni {euro(g.commissioni)}</span> : null}
-                              {g.diffPos != null && <> · POS scritto nella giornata {euro(pos(g))}{Math.abs(g.diffPos) > TOLLERANZA_CORRISPETTIVI && <strong style={{ color: '#b91c1c' }}> ({differenza(g.diffPos)})</strong>}</>}
                             </div>
                           )}
                           {g.invii.length === 0 ? <div className="albatros-tenue">Nessun invio del registratore.</div> : g.invii.map(i => (

@@ -458,41 +458,92 @@ const copertura = { dal: '2026-10-01', al: '2026-12-01' };
 const confronto = confrontoCorrispettivi({
   corrispettivi: letti.invii, copertura,
   chiusure: [
-    { id: 1, data: '2026-12-01', chiusa_il: 'x', pos: 100, contanti: 43.4 },
+    { id: 1, data: '2026-12-01', chiusa_il: 'x', pos: 143.4, contanti: 0 },
     { id: 2, data: '2026-10-08', chiusa_il: 'x', pos: 100, contanti: 20 },
     { id: 3, data: '2026-11-30', chiusa_il: 'x', pos: 50, contanti: 0 },
     { id: 4, data: '2026-12-05', chiusa_il: 'x', pos: 50, contanti: 0 },
   ],
-  righe: [{ chiusura_id: 1, quantita: 1, prezzo: 143.4 }, { chiusura_id: 2, quantita: 1, prezzo: 174 }],
-  acconti: [],
 });
 const esitoDi = (d) => confronto.find(g => g.data === d);
-verifica('confronto: tutto torna', 'ok', esitoDi('2026-12-01').esito);
-verifica('confronto: la chiusura forzata di mezzanotte resta sul giorno', 129.8, esitoDi('2026-10-08').corrispettivo);
-verifica('confronto: il battuto dopo mezzanotte è del giorno nuovo', 44.2, esitoDi('2026-10-09').corrispettivo);
-verifica('confronto: incassato diverso dal registratore', 'differenza', esitoDi('2026-10-08').esito);
-verifica('confronto: differenza sull incassato', -9.8, esitoDi('2026-10-08').diffIncassato);
-verifica('confronto: registratore inattivo, centro chiuso da segnare', 'da-segnare', esitoDi('2026-11-22').esito);
-verifica('confronto: incasso senza corrispettivo', 'manca-rt', esitoDi('2026-11-30').esito);
+verifica('confronto: POS uguale al registratore, torna', 'ok', esitoDi('2026-12-01').esito);
+verifica('confronto: la chiusura forzata di mezzanotte resta sul giorno', 129.8, esitoDi('2026-10-08').registratore);
+verifica('confronto: POS diverso dal registratore', 'differenza', esitoDi('2026-10-08').esito);
+verifica('confronto: differenza del POS dal registratore', -29.8, esitoDi('2026-10-08').diffPos);
+verifica('confronto: il battuto dopo mezzanotte è del giorno nuovo', 44.2, esitoDi('2026-10-09').registratore);
+verifica('confronto: registratore senza giornata nell app', 'manca-app', esitoDi('2026-10-09').esito);
+verifica('confronto: registratore inattivo e niente nell app, torna', 'ok', esitoDi('2026-11-22').esito);
+verifica('confronto: POS senza corrispettivo', 'manca-rt', esitoDi('2026-11-30').esito);
 verifica('confronto: fuori dai CSV caricati', 'non-caricato', esitoDi('2026-12-05').esito);
 verifica('confronto: dal più recente', '2026-12-05', confronto[0].data);
-verifica('confronto: centro chiuso e registratore inattivo', 'centro-chiuso', confrontoCorrispettivi({ corrispettivi: [letti.invii[1]], copertura, chiusure: [{ id: 9, data: '2026-11-22', chiusa_il: 'x', centro_chiuso: true }], righe: [], acconti: [] })[0].esito);
-verifica('confronto: venduto senza giornata nell app', 'manca-app', confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [], righe: [], acconti: [] })[0].esito);
+verifica('confronto: centro chiuso e registratore inattivo', 'centro-chiuso', confrontoCorrispettivi({ corrispettivi: [letti.invii[1]], copertura, chiusure: [{ id: 9, data: '2026-11-22', chiusa_il: 'x', centro_chiuso: true }] })[0].esito);
+verifica('confronto: giornata non chiusa', 'aperta', confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [{ id: 9, data: '2026-12-01', pos: 143.4 }] })[0].esito);
 
 // ---------- SumUp ----------
 const sumupCsv = 'Conto;Timestamp;Direzione;Riferimento;Tipo transazione;Stato;Circuito carta;Ultime 4 cifre carta;Finanziamento carta;Metodo di pagamento;Modalità di inserimento;Codice di autenticazione;Descrizione;Valuta;Importo;Importo commissione;ID versamento\n'
-  + ';2026-12-01 21:40:00;CREDIT;T1;Pagamento;Completata;VISA;;;POS;;;1 x Importo personalizzato;EUR;100.00;1.95;SUMUP P1\n'
+  + ';2026-12-01 21:40:00;CREDIT;T1;Pagamento;Completata;VISA;;;POS;;;1 x Importo personalizzato;EUR;143.40;1.95;SUMUP P1\n'
   + ';2026-12-02 00:13:00;CREDIT;T2;Pagamento;Completata;VISA;;;POS;;;1 x Importo personalizzato;EUR;5.00;0.10;SUMUP P1\n'
   + ';2026-12-01 22:00:00;CREDIT;T3;Pagamento;Fallita;VISA;;;POS;;;x;EUR;9.00;0;\n';
 const su = leggiSumup(sumupCsv);
 verifica('sumup: le non completate restano fuori', 1, su.escluse);
 verifica('sumup: dopo mezzanotte va alla data del timestamp', '2026-12-02', su.transazioni[1].data);
 verifica('sumup: commissione', 1.95, su.transazioni[0].commissione);
-const conSumup = (pos) => confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [{ id: 1, data: '2026-12-01', chiusa_il: 'x', pos, contanti: 143.4 - pos }],
-  righe: [{ chiusura_id: 1, quantita: 1, prezzo: 143.4 }], acconti: [], sumup: su.transazioni, coperturaSumup: { dal: '2026-12-01', al: '2026-12-02' } }).find(g => g.data === '2026-12-01');
-verifica('sumup: POS uguale, torna', 'ok', conSumup(100).esito);
-verifica('sumup: POS diverso da SumUp, non torna', 'differenza', conSumup(90).esito);
-verifica('sumup: differenza del POS', -10, conSumup(90).diffPos);
+const conSumup = (pos, transazioni = su.transazioni) => confrontoCorrispettivi({ corrispettivi: [letti.invii[0]], copertura, chiusure: [{ id: 1, data: '2026-12-01', chiusa_il: 'x', pos }],
+  sumup: transazioni, coperturaSumup: { dal: '2026-12-01', al: '2026-12-02' } }).find(g => g.data === '2026-12-01');
+verifica('sumup: POS col pagamento dopo mezzanotte della serata, torna', 'ok', conSumup(148.4).esito);
+verifica('sumup: POS a data esatta, torna anche così', 'ok', conSumup(143.4).esito);
+verifica('sumup: registratore e SumUp uguali, POS diverso: si corregge il POS', 'correggi-pos', conSumup(100).esito);
+verifica('sumup: tutti e tre diversi, non torna', 'differenza', conSumup(100, [{ ...su.transazioni[0], importo: 120 }]).esito);
+verifica('sumup: SumUp diverso, non torna', 'differenza', conSumup(143.4, [{ ...su.transazioni[0], importo: 100 }]).esito);
+verifica('sumup: differenza di SumUp dal registratore', -43.4, conSumup(143.4, [{ ...su.transazioni[0], importo: 100 }]).diffSumup);
+verifica('sumup: giorno senza pagamenti nelle date del report vale zero', 0, conSumup(143.4, []).sumup);
+// Halloween: il registratore chiude da solo a mezzanotte, gli 88,70 incassati dopo sono nella
+// chiusura dell'1/11; nell'app sono nella serata del 31/10. Torna tutto, il POS si scosta solo per quello.
+const halloween = confrontoCorrispettivi({
+  corrispettivi: [{ id_invio: 'a', data: '2026-10-31', ammontare: 147.5, imposta: 0 }, { id_invio: 'b', data: '2026-11-01', ammontare: 317.7, imposta: 0 }],
+  copertura: { dal: '2026-10-31', al: '2026-11-01' }, coperturaSumup: { dal: '2026-10-31', al: '2026-11-01' },
+  chiusure: [{ id: 1, data: '2026-10-31', chiusa_il: 'x', pos: 236.2 }, { id: 2, data: '2026-11-01', chiusa_il: 'x', pos: 229 }],
+  sumup: [{ data: '2026-10-31', eseguito_il: '2026-10-31T21:00:00', importo: 147.5 }, { data: '2026-11-01', eseguito_il: '2026-11-01T00:30:00', importo: 88.7 }, { data: '2026-11-01', eseguito_il: '2026-11-01T20:00:00', importo: 229 }],
+});
+const hDi = (d) => halloween.find(g => g.data === d);
+verifica('mezzanotte: la serata col dopo mezzanotte torna', 'ok', hDi('2026-10-31').esito);
+verifica('mezzanotte: il giorno dopo torna', 'ok', hDi('2026-11-01').esito);
+verifica('mezzanotte: il Δ POS è al netto della mezzanotte', 0, hDi('2026-10-31').diffPos);
+verifica('mezzanotte: lo spostamento è a parte', 88.7, hDi('2026-10-31').mezzanottePos);
+verifica('mezzanotte: niente da correggere nel POS', 0, hDi('2026-10-31').correzionePos);
+verifica('mezzanotte: POS atteso per la serata', 236.2, hDi('2026-10-31').posAtteso);
+verifica('mezzanotte: POS atteso il giorno dopo', 229, hDi('2026-11-01').posAtteso);
+// 8-9/10: chiusura forzata a mezzanotte, poi una chiusura alle 00:26 con il resto della serata dell'8;
+// il POS del 9 è scritto 233 invece di 233,50. Il Δ dice solo i 50 centesimi.
+const ottobre = confrontoCorrispettivi({
+  corrispettivi: [{ id_invio: 'a', data: '2026-10-08', rilevato_il: '2026-10-08T23:59:59', inattivo_da: '2026-10-08T00:00:00', ammontare: 129.8, imposta: 0 },
+    { id_invio: 'b', data: '2026-10-09', rilevato_il: '2026-10-09T00:26:57', ammontare: 44.2, imposta: 0 }, { id_invio: 'c', data: '2026-10-09', rilevato_il: '2026-10-09T23:30:00', ammontare: 233.5, imposta: 0 }],
+  copertura: { dal: '2026-10-08', al: '2026-10-09' }, coperturaSumup: { dal: '2026-10-08', al: '2026-10-09' },
+  chiusure: [{ id: 1, data: '2026-10-08', chiusa_il: 'x', pos: 174 }, { id: 2, data: '2026-10-09', chiusa_il: 'x', pos: 233 }],
+  sumup: [{ data: '2026-10-08', eseguito_il: '2026-10-08T22:00:00', importo: 174 }, { data: '2026-10-09', eseguito_il: '2026-10-09T21:00:00', importo: 233.5 }],
+});
+const oDi = (d) => ottobre.find(g => g.data === d);
+verifica('serata: l 8 torna', 'ok', oDi('2026-10-08').esito);
+verifica('serata: il 9 Δ POS solo lo scarto vero', -0.5, oDi('2026-10-09').diffPos);
+verifica('serata: il 9 la mezzanotte a parte', -44.2, oDi('2026-10-09').mezzanottePos);
+verifica('serata: il 9 Δ SumUp a zero', 0, oDi('2026-10-09').diffSumup);
+verifica('serata: il 9 POS da correggere', 0.5, oDi('2026-10-09').correzionePos);
+verifica('serata: il 9 si corregge il POS', 'correggi-pos', oDi('2026-10-09').esito);
+// 5-6/10: i 20,50 pagati dopo mezzanotte il 6 sono già nel POS del 5: nel 6 non si contano più.
+const cinque = confrontoCorrispettivi({
+  corrispettivi: [{ id_invio: 'a', data: '2026-10-05', ammontare: 403, imposta: 0 }, { id_invio: 'b', data: '2026-10-06', ammontare: 203.5, imposta: 0 }],
+  copertura: { dal: '2026-10-05', al: '2026-10-06' }, coperturaSumup: { dal: '2026-10-05', al: '2026-10-06' },
+  chiusure: [{ id: 1, data: '2026-10-05', chiusa_il: 'x', pos: 403 }, { id: 2, data: '2026-10-06', chiusa_il: 'x', pos: 225 }],
+  sumup: [{ data: '2026-10-05', eseguito_il: '2026-10-05T22:00:00', importo: 382.5 }, { data: '2026-10-06', eseguito_il: '2026-10-06T00:15:00', importo: 20.5 }, { data: '2026-10-06', eseguito_il: '2026-10-06T21:00:00', importo: 203.5 }],
+});
+verifica('notte: il 5 la prende e non c è niente da correggere', 0, cinque.find(g => g.data === '2026-10-05').correzionePos);
+verifica('notte: il 6 non la conta di nuovo', -21.5, cinque.find(g => g.data === '2026-10-06').correzionePos);
+// Contanti battuti: registratore 60 più di POS e SumUp, che coincidono.
+const conContanti = (contanti) => confrontoCorrispettivi({ corrispettivi: [{ id_invio: 'a', data: '2026-11-03', ammontare: 128.4, imposta: 0 }],
+  copertura: { dal: '2026-11-03', al: '2026-11-03' }, coperturaSumup: { dal: '2026-11-03', al: '2026-11-03' },
+  chiusure: [{ id: 1, data: '2026-11-03', chiusa_il: 'x', pos: 68.4, contanti }], sumup: [{ data: '2026-11-03', eseguito_il: '2026-11-03T21:00:00', importo: 68.4 }] })[0];
+verifica('contanti: battuti al registratore, torna', 'contanti', conContanti(155).esito);
+verifica('contanti: la cifra', 60, conContanti(155).contantiBattuti);
+verifica('contanti: più di quelli dichiarati, non torna', 'differenza', conContanti(40).esito);
 let sumupSbagliato = null; try { leggiSumup('a;b'); } catch (e) { sumupSbagliato = 'errore'; }
 verifica('sumup: un altro file si rifiuta', 'errore', sumupSbagliato);
 

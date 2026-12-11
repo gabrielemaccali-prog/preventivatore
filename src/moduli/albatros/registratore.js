@@ -1,14 +1,15 @@
 // ============================================================
-// I corrispettivi del registratore di cassa (CSV dell'Agenzia delle Entrate) e il loro confronto
-// con le giornate dell'app (Cruscotto > Corrispettivi). Solo funzioni pure: si provano in
+// I corrispettivi del registratore di cassa (CSV dell'Agenzia delle Entrate) e i pagamenti SumUp,
+// e il loro confronto col POS delle giornate dell'app (Cruscotto > Corrispettivi). Solo funzioni pure: si provano in
 // calcolo.prova.mjs.
 // ============================================================
-import { r2, num, quadratura, sommaRighe, accontiConfermati } from './calcolo.js'
+import { r2, num } from './calcolo.js'
 
 // Oltre questa differenza (in euro) una giornata non torna.
-export const TOLLERANZA_CORRISPETTIVI = 1;
+export const TOLLERANZA_CORRISPETTIVI = 0;
 
 // "01/12/2026 23:37:42" → "2026-12-01T23:37:42" (ora locale, senza fuso).
+const giornoDopo = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dataOra = (testo) => {
   const m = String(testo || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?$/);
   if (!m) return null;
@@ -94,19 +95,34 @@ export function leggiSumup(testo) {
 // Il venduto di un invio: l'ammontare è senza IVA.
 export const lordoCorrispettivo = (c) => r2(num(c.ammontare) + num(c.imposta));
 
-// Il confronto giorno per giorno, dal più recente. Per ogni giornata:
-//   corrispettivo = la somma degli invii del registratore (IVA compresa), null se non ce ne sono;
-//   battuto = le voci della Giornata; incassato = POS + contanti + acconti confermati (giornata chiusa);
-//   esito: 'ok', 'differenza', 'manca-app' (il registratore ha venduto, nell'app non c'è niente),
-//          'manca-rt' (nell'app c'è un incasso, il registratore non ha inviato), 'aperta' (la
-//          giornata non è chiusa), 'centro-chiuso' (chiusi tutti e due), 'da-segnare' (il registratore
-//          non ha lavorato e nell'app la giornata non è segnata Centro chiuso), 'non-caricato'
-//          (giornata dell'app fuori dalle date dei CSV caricati).
-// copertura = { dal, al }: le date coperte dai CSV caricati.
-export function confrontoCorrispettivi({ corrispettivi, chiusure, righe, acconti, copertura, sumup, coperturaSumup }) {
+// Il confronto giorno per giorno, dal più recente: il registratore, il POS scritto nella giornata
+// dell'app e i pagamenti SumUp devono coincidere (entro la tolleranza). Per ogni giornata:
+//   registratore = la somma degli invii (IVA compresa); 0 nelle date dei CSV caricati se non ce ne
+//                  sono, null fuori;
+//   pos = il POS della giornata chiusa, null se nell'app non c'è o non è chiusa;
+//   sumup = i pagamenti SumUp; 0 nelle date dei report caricati se non ce ne sono, null fuori;
+//   Registratore e SumUp stanno alla data esatta (contabile), il POS dell'app alla serata: quello
+//   che si incassa dopo mezzanotte nell'app è della serata prima. Per serata:
+//     notte / rtNotte = i pagamenti SumUp / le chiusure del registratore fra mezzanotte e le 5 di
+//                       quel giorno (sono della serata prima), notteDopo / rtNotteDopo = del giorno dopo;
+//     posAtteso = SumUp della serata = sumup − notte + notteDopo;
+//     registratoreSerata = registratore − rtNotte + rtNotteDopo.
+//   Registratore e SumUp si confrontano a data esatta, o per serata se così coincidono perfettamente;
+//   il POS contro il registratore dello stesso allineamento, a data esatta o per serata. diffPos e
+//   diffSumup sono lo scarto vero, al netto dello spostamento della mezzanotte (mezzanottePos,
+//   mezzanotteSumup: quanto del Δ grezzo contro il registratore è solo quello, e si compensa col
+//   giorno accanto); correzionePos = di quanto va cambiato il POS dell'app per tornare con SumUp;
+//   esito: 'ok', 'contanti' (POS e SumUp coincidono, il registratore ha in più contanti battuti, non
+//          più di quelli dichiarati: da guardare, ma si sa cos'è), 'differenza', 'correggi-pos' (registratore e SumUp coincidono, il POS dell'app no),
+//          'manca-app' (registratore o SumUp hanno incassato, nell'app la
+//          giornata non c'è), 'manca-rt' (c'è un POS, il registratore non ha trasmesso), 'aperta'
+//          (la giornata non è chiusa), 'centro-chiuso', 'non-caricato' (fuori dalle date dei CSV
+//          del registratore). Tutto a zero torna: non importa se nell'app è segnato Centro chiuso.
+// copertura, coperturaSumup = { dal, al }: le date coperte dai file caricati.
+export function confrontoCorrispettivi({ corrispettivi, chiusure, copertura, sumup, coperturaSumup }) {
   const giorni = new Map();
   const giorno = (data) => {
-    if (!giorni.has(data)) giorni.set(data, { data, invii: [], corrispettivo: null, inattivo: false, chiusura: null, battuto: 0, incassato: null, sumup: null, transazioni: 0 });
+    if (!giorni.has(data)) giorni.set(data, { data, invii: [], corrispettivo: null, inattivo: false, chiusura: null, sumup: null, commissioni: 0, transazioni: 0, notte: 0, rtNotte: 0 });
     return giorni.get(data);
   };
   (corrispettivi || []).forEach(c => {
@@ -114,37 +130,81 @@ export function confrontoCorrispettivi({ corrispettivi, chiusure, righe, acconti
     g.invii.push(c);
     g.corrispettivo = r2((g.corrispettivo || 0) + lordoCorrispettivo(c));
     if (c.inattivo_da && lordoCorrispettivo(c) === 0) g.inattivo = true;
+    if (!c.inattivo_da && c.rilevato_il && Number(c.rilevato_il.slice(11, 13)) < 5) g.rtNotte = r2(g.rtNotte + lordoCorrispettivo(c));
   });
-  // Il POS secondo SumUp: nelle date coperte dai report caricati un giorno senza transazioni è zero.
-  (sumup || []).forEach(t => { const g = giorno(t.data); g.sumup = r2((g.sumup || 0) + num(t.importo)); g.commissioni = r2((g.commissioni || 0) + num(t.commissione)); g.transazioni++; });
-  const righePer = new Map();
-  (righe || []).forEach(r => righePer.set(r.chiusura_id, [...(righePer.get(r.chiusura_id) || []), r]));
-  (chiusure || []).forEach(c => {
-    const g = giorno(c.data);
-    g.chiusura = c;
-    g.battuto = sommaRighe(righePer.get(c.id));
-    if (c.chiusa_il && !c.centro_chiuso) g.incassato = quadratura(c, [], accontiConfermati(acconti, c.data)).incassato;
+  (sumup || []).forEach(t => { const g = giorno(t.data); g.sumup = r2((g.sumup || 0) + num(t.importo)); g.commissioni = r2(g.commissioni + num(t.commissione)); g.transazioni++;
+    if (Number(String(t.eseguito_il || '').slice(11, 13)) < 5 && t.eseguito_il) g.notte = r2(g.notte + num(t.importo));
   });
-  const fuori = (d) => !copertura?.dal || d < copertura.dal || d > copertura.al;
+  (chiusure || []).forEach(c => { giorno(c.data).chiusura = c; });
+  const dentro = (cop, d) => !!cop?.dal && d >= cop.dal && d <= cop.al;
+  const torna = (d) => d == null || Math.abs(d) <= TOLLERANZA_CORRISPETTIVI;
+  // Il POS giusto per l'app, dal giorno più vecchio: SumUp del giorno, senza i pagamenti dopo
+  // mezzanotte se la serata prima li ha già nel suo POS, più quelli della notte dopo se il POS di
+  // questa serata li comprende (è più vicino così). Una notte non si conta mai in due giornate.
+  const obiettivo = new Map();
+  let presaDallaPrima = true;
+  let precedente = null;
+  [...giorni.values()].sort((a, b) => (a.data < b.data ? -1 : 1)).forEach(g => {
+    if (precedente && giornoDopo(precedente) !== g.data) presaDallaPrima = true;
+    precedente = g.data;
+    const sumupG = g.sumup ?? (dentro(coperturaSumup, g.data) ? 0 : null);
+    const c = g.chiusura;
+    const pos = c?.chiusa_il && !c.centro_chiuso ? r2(num(c.pos)) : null;
+    const notteDopo = giorni.get(giornoDopo(g.data))?.notte || 0;
+    if (sumupG == null) { presaDallaPrima = true; return; }
+    const base = r2(sumupG - (presaDallaPrima ? g.notte : 0));
+    const prende = notteDopo > 0 && (pos == null || Math.abs(pos - base - notteDopo) <= Math.abs(pos - base));
+    obiettivo.set(g.data, r2(base + (prende ? notteDopo : 0)));
+    presaDallaPrima = prende || notteDopo === 0;
+  });
   return [...giorni.values()]
     .map(g => {
       const c = g.chiusura;
-      const venduto = g.corrispettivo || 0;
-      const nellApp = r2(Math.max(g.battuto, g.incassato || 0));
-      const diffBattuto = g.corrispettivo == null ? null : r2(g.battuto - venduto);
-      const diffIncassato = g.corrispettivo == null || g.incassato == null ? null : r2(g.incassato - venduto);
+      const registratore = g.corrispettivo ?? (dentro(copertura, g.data) ? 0 : null);
+      const sumupDelGiorno = g.sumup ?? (dentro(coperturaSumup, g.data) ? 0 : null);
+      const pos = c?.chiusa_il && !c.centro_chiuso ? r2(num(c.pos)) : null;
+      const dopo = giorni.get(giornoDopo(g.data));
+      const posAtteso = sumupDelGiorno == null ? null : r2(sumupDelGiorno - g.notte + (dopo?.notte || 0));
+      const registratoreSerata = registratore == null ? null : r2(registratore - g.rtNotte + (dopo?.rtNotte || 0));
+      // Registratore e SumUp: a data esatta, o per serata se così si avvicinano di più.
+      const sumupEsatto = sumupDelGiorno == null || registratore == null ? null : r2(sumupDelGiorno - registratore);
+      const sumupSerata = posAtteso == null || registratoreSerata == null ? null : r2(posAtteso - registratoreSerata);
+      const perSerata = sumupEsatto != null && sumupSerata != null && Math.abs(sumupSerata) < Math.abs(sumupEsatto);
+      const diffSumup = perSerata ? sumupSerata : sumupEsatto;
+      // Il POS contro il registratore dello stesso allineamento; il POS dell'app può essere per serata
+      // (col dopo mezzanotte di SumUp) o a data esatta. Lo spostamento conta solo se fa tornare.
+      const riferimento = perSerata ? registratoreSerata : registratore;
+      const spostamentoSumup = posAtteso == null ? 0 : r2(posAtteso - sumupDelGiorno);
+      const posCandidati = pos == null || riferimento == null ? [] : [r2(pos - riferimento), r2(pos - riferimento - (perSerata ? 0 : spostamentoSumup)), r2(pos - (perSerata ? registratore : registratoreSerata))];
+      const diffPos = posCandidati.length ? (posCandidati.find(d => torna(d)) ?? posCandidati[0]) : null;
+      const posTorna = diffPos != null && torna(diffPos);
+      const rtSumupTorna = sumupDelGiorno == null || torna(diffSumup);
+      // Quanto del Δ grezzo (a data esatta, contro il registratore) è solo lo spostamento della mezzanotte.
+      const mezzanottePos = diffPos == null ? 0 : r2(pos - registratore - diffPos);
+      const mezzanotteSumup = diffSumup == null ? 0 : r2(sumupEsatto - diffSumup);
+      // Di quanto va corretto il POS dell'app: verso SumUp, con la notte dove l'hanno messa i ragazzi;
+      // senza SumUp verso il registratore.
+      const obiettivoPos = pos == null ? null : sumupDelGiorno != null ? obiettivo.get(g.data) ?? null : diffPos != null ? r2(pos - diffPos) : null;
+      const correzionePos = obiettivoPos == null ? null : r2(obiettivoPos - pos);
+      const incassato = Math.max(registratore || 0, sumupDelGiorno || 0);
       let esito;
-      if (c?.centro_chiuso) esito = venduto > 0 ? 'differenza' : 'centro-chiuso';
-      else if (g.corrispettivo == null) esito = fuori(g.data) ? 'non-caricato' : nellApp > 0 ? 'manca-rt' : (c?.chiusa_il ? 'ok' : 'aperta');
-      else if (venduto === 0 && nellApp === 0) esito = g.inattivo ? 'da-segnare' : 'ok';
-      else if (!c || nellApp === 0) esito = 'manca-app';
+      if (registratore == null) esito = 'non-caricato';
+      else if (c?.centro_chiuso) esito = incassato > 0 ? 'differenza' : 'centro-chiuso';
+      else if (!c) esito = incassato > 0 ? 'manca-app' : 'ok';
       else if (!c.chiusa_il) esito = 'aperta';
-      else esito = Math.abs(diffBattuto) <= TOLLERANZA_CORRISPETTIVI && Math.abs(diffIncassato) <= TOLLERANZA_CORRISPETTIVI ? 'ok' : 'differenza';
-      const sumupDelGiorno = g.sumup ?? (coperturaSumup?.dal && g.data >= coperturaSumup.dal && g.data <= coperturaSumup.al ? 0 : null);
-      const diffPos = sumupDelGiorno == null || g.incassato == null ? null : r2(num(c.pos) - sumupDelGiorno);
-      // Il POS scritto nella giornata deve essere quello di SumUp: se no la giornata non torna.
-      if (diffPos != null && Math.abs(diffPos) > TOLLERANZA_CORRISPETTIVI && esito === 'ok') esito = 'differenza';
-      return { ...g, sumup: sumupDelGiorno, diffPos, diffBattuto, diffIncassato, esito };
+      else if (g.corrispettivo == null && pos > 0 && !posTorna) esito = 'manca-rt';
+      else if (posTorna && rtSumupTorna) esito = 'ok';
+      // Registratore e SumUp coincidono, è il POS scritto nell'app a essere sbagliato: basta correggerlo
+      // (a posAtteso).
+      else if (sumupDelGiorno != null && rtSumupTorna) esito = 'correggi-pos';
+      else esito = 'differenza';
+      // Se il POS non è quello giusto per SumUp, anche quando il registratore sembra tornare, va corretto.
+      if (esito === 'ok' && correzionePos && sumupDelGiorno != null) esito = rtSumupTorna ? 'correggi-pos' : 'differenza';
+      // POS e SumUp coincidono e il registratore ha di più della stessa cifra: sono contanti battuti
+      // allo scontrino (se non sono più dei contanti dichiarati nella giornata). Resta da guardare.
+      const contantiBattuti = esito === 'differenza' && diffPos != null && diffSumup != null && diffPos === diffSumup && diffPos < 0 ? r2(-diffPos) : 0;
+      if (contantiBattuti && contantiBattuti <= num(c?.contanti)) esito = 'contanti';
+      return { ...g, registratore, pos, contantiBattuti, sumup: sumupDelGiorno, diffPos, diffSumup, mezzanottePos, mezzanotteSumup, obiettivoPos, correzionePos, notteDopo: dopo?.notte || 0, posAtteso, registratoreSerata, esito };
     })
     .sort((a, b) => (a.data < b.data ? 1 : -1));
 }
